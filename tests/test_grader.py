@@ -197,3 +197,11 @@ def test_samples_are_available():
     assert len(all_errors.errors) == 6 and all_errors.errors_text == "6 chyb"
     assert ok[0].label.startswith("1. Logistický růst populace")
     assert all(parse_document(s.name, s.read()).error is None for s in samples)
+
+
+def test_recommended_model_is_flash_lite_3x():
+    from grader.review import recommended_index
+
+    models = ["gemini-3.5-pro", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview"]
+    assert models[recommended_index(models)] == "gemini-3.5-flash-lite"
+    assert recommended_index(["gemini-3-flash", "gemini-2.5-flash-lite"]) == 0

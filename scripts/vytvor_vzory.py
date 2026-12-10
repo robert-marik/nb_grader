@@ -50,27 +50,17 @@ def code(text: str):
     return new_code_cell(dedent(text))
 
 
-SETUP = '''
+IMPORTY = """
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.ticker import FuncFormatter
 from scipy.integrate import solve_ivp
-
-
-def cz(cislo, des_mist=2):
-    """Zapíše číslo s desetinnou čárkou podle české typografie."""
-    return f"{cislo:.{des_mist}f}".replace(".", ",")
-
-
-def ceske_osy(ax):
-    """Nastaví na osách grafu desetinnou čárku a typografické minus."""
-    formatovac = FuncFormatter(lambda hodnota, _: f"{hodnota:g}".replace(".", ",").replace("-", "−"))
-    ax.xaxis.set_major_formatter(formatovac)
-    ax.yaxis.set_major_formatter(formatovac)
-
-
-plt.rcParams.update({"figure.figsize": (9, 5), "axes.grid": True, "grid.alpha": 0.3})
-'''
+"""
+IMPORTY_PANDAS = """
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from scipy.integrate import solve_ivp
+"""
 
 
 # --- Popis vzorové práce -------------------------------------------------------------
@@ -97,6 +87,7 @@ class Vzor:
     kod_model_jiny: str = ""
     kod_model_jiny_popis: str = ""
     graf_anglicky: list[tuple[str, str]] = field(default_factory=list)
+    pandas: bool = True  # výsledky v tabulce pandas (False, pokud jsou řešení různě dlouhá)
     # stručné texty bez slovního popisu veličin (pro chybu „nevysvětlené veličiny“)
     reseni_text_strucne: str = ""
     cil_strucne: str = ""
@@ -164,23 +155,16 @@ V1 = Vzor(
         hodnoty_r = [0.2, 0.4, 0.6, 0.8, 1.0]  # rychlosti růstu
         t = np.linspace(0, 40, 401)            # časy, ve kterých počítáme řešení (roky)
 
-        reseni = {}
+        reseni = pd.DataFrame(index=t)
         for r in hodnoty_r:
-            vysledek = solve_ivp(logisticky_model, (t[0], t[-1]), [x0], args=(r, K),
-                                 t_eval=t, rtol=1e-8, atol=1e-8)
-            reseni[r] = vysledek.y[0]
+            reseni[f"r = {r}"] = solve_ivp(logisticky_model, (0, 40), [x0], args=(r, K), t_eval=t).y[0]
         """,
     kod_graf="""
-        barvy = plt.cm.viridis(np.linspace(0, 0.85, len(hodnoty_r)))
-
-        fig, ax = plt.subplots()
-        for r, barva in zip(hodnoty_r, barvy):
-            ax.plot(t, reseni[r], color=barva, label=f"$r$ = {cz(r, 1)}")
+        ax = reseni.plot(figsize=(9, 5), grid=True, xlabel="čas $t$ (roky)",
+                         ylabel="velikost populace $x$ (počet jedinců)",
+                         title="Logistický růst pro různé hodnoty rychlosti růstu")
         ax.axhline(K, color="gray", linestyle="--", label="nosná kapacita $K$")
-        ax.set(xlabel="čas $t$ (roky)", ylabel="velikost populace $x$ (počet jedinců)", ylim=(0, 1100),
-               title="Logistický růst pro různé hodnoty rychlosti růstu")
-        ceske_osy(ax)
-        ax.legend(loc="lower right")
+        ax.legend()
         plt.show()
         """,
     graf_anglicky=[("Logistický růst pro různé hodnoty rychlosti růstu", "Logistic growth for different growth rates")],
@@ -254,32 +238,22 @@ V2 = Vzor(
         hodnoty_K = [250, 500, 750, 1000]  # nosné kapacity
         t = np.linspace(0, 30, 301)        # časy, ve kterých počítáme řešení (roky)
 
-        reseni = {}
+        reseni = pd.DataFrame(index=t)
         for K in hodnoty_K:
-            vysledek = solve_ivp(logisticky_model, (t[0], t[-1]), [x0], args=(r, K),
-                                 t_eval=t, rtol=1e-8, atol=1e-8)
-            reseni[K] = vysledek.y[0]
+            reseni[f"K = {K}"] = solve_ivp(logisticky_model, (0, 30), [x0], args=(r, K), t_eval=t).y[0]
         """,
     kod_graf="""
-        barvy = plt.cm.viridis(np.linspace(0, 0.85, len(hodnoty_K)))
-
-        fig, ax = plt.subplots()
-        for K, barva in zip(hodnoty_K, barvy):
-            ax.plot(t, reseni[K], color=barva, label=f"$K$ = {K}")
-            ax.axhline(K, color=barva, linestyle=":", linewidth=1)
-        ax.set(xlabel="čas $t$ (roky)", ylabel="velikost populace $x$ (počet jedinců)", ylim=(0, 1100),
-               title="Logistický růst pro různé nosné kapacity")
-        ceske_osy(ax)
-        ax.legend(loc="lower right", title="nosná kapacita")
+        ax = reseni.plot(figsize=(9, 5), grid=True, xlabel="čas $t$ (roky)",
+                         ylabel="velikost populace $x$ (počet jedinců)",
+                         title="Logistický růst pro různé nosné kapacity")
         plt.show()
         """,
     graf_anglicky=[
         ("Logistický růst pro různé nosné kapacity", "Logistic growth for different carrying capacities"),
-        ('title="nosná kapacita"', 'title="carrying capacity"'),
     ],
     komentar=r"""
         Graf zobrazuje vývoj populací se stejnou počáteční velikostí 50 jedinců v prostředích s různou nosnou
-        kapacitou, kterou vyznačují tečkované čáry. Každá populace se ustálí právě na nosné kapacitě svého
+        kapacitou. Každá populace se ustálí právě na nosné kapacitě svého
         prostředí, tedy na 250, 500, 750 a 1000 jedincích. Ve větším prostředí roste populace rychleji v počtu
         jedinců za rok, ustálení jí však trvá o něco déle: populace s nosnou kapacitou 250 jedinců je ustálená
         přibližně po deseti letech, populace s nosnou kapacitou 1000 jedinců přibližně po patnácti letech.
@@ -349,41 +323,33 @@ V3 = Vzor(
     kod_model_jiny_popis="v kódu je lov úměrný biomase ($h x / K$) místo konstantního lovu $h$",
     kod_vypocet='''
         def vymreni(t, x, r, K, h):
-            """Událost: biomasa populace klesla na nulu."""
+            """Biomasa klesla na nulu – populace vymřela a výpočet se ukončí."""
             return x[0]
 
 
-        vymreni.terminal = True    # při vymření výpočet ukončíme
-        vymreni.direction = -1     # hlídáme pouze pokles biomasy
+        vymreni.terminal = True
 
-        r = 0.5                              # rychlost růstu
-        K = 1000                             # nosná kapacita
-        x0 = 800                             # počáteční biomasa
-        hodnoty_h = [0, 50, 100, 125, 150]   # intenzity lovu
-        t = np.linspace(0, 60, 601)          # časy, ve kterých počítáme řešení (roky)
+        r = 0.5                             # rychlost růstu
+        K = 1000                            # nosná kapacita
+        x0 = 800                            # počáteční biomasa
+        hodnoty_h = [0, 50, 100, 125, 150]  # intenzity lovu
+        t = np.linspace(0, 60, 601)         # časy, ve kterých počítáme řešení (roky)
 
-        reseni = {}
+        reseni = {}  # řešení končí při vymření, jsou proto různě dlouhá
         for h in hodnoty_h:
-            vysledek = solve_ivp(model_s_lovem, (t[0], t[-1]), [x0], args=(r, K, h), events=vymreni,
-                                 t_eval=t, rtol=1e-8, atol=1e-8)
-            cas_vymreni = vysledek.t_events[0][0] if vysledek.t_events[0].size else None
-            reseni[h] = (vysledek.t, vysledek.y[0], cas_vymreni)
+            reseni[h] = solve_ivp(model_s_lovem, (0, 60), [x0], args=(r, K, h), t_eval=t, events=vymreni)
         ''',
     kod_graf="""
-        barvy = plt.cm.viridis(np.linspace(0, 0.85, len(hodnoty_h)))
-
-        fig, ax = plt.subplots()
-        for h, barva in zip(hodnoty_h, barvy):
-            t_h, x_h, cas_vymreni = reseni[h]
-            ax.plot(t_h, x_h, color=barva, label=f"$h$ = {h}")
-            if cas_vymreni is not None:
-                ax.plot(cas_vymreni, 0, "x", color=barva, ms=10, mew=2)
-        ax.set(xlabel="čas $t$ (roky)", ylabel="biomasa populace $x$ (tuny)", ylim=(-20, 1050),
+        fig, ax = plt.subplots(figsize=(9, 5))
+        for h in hodnoty_h:
+            ax.plot(reseni[h].t, reseni[h].y[0], label=f"$h$ = {h}")
+        ax.set(xlabel="čas $t$ (roky)", ylabel="biomasa populace $x$ (tuny)",
                title="Vývoj biomasy populace ryb při různé intenzitě lovu")
-        ceske_osy(ax)
-        ax.legend(loc="lower right", title="intenzita lovu")
+        ax.grid()
+        ax.legend(title="intenzita lovu")
         plt.show()
         """,
+    pandas=False,
     graf_anglicky=[
         ("Vývoj biomasy populace ryb při různé intenzitě lovu", "Fish population biomass for different harvest rates"),
         ('title="intenzita lovu"', 'title="harvest rate"'),
@@ -393,7 +359,7 @@ V3 = Vzor(
         Bez lovu populace roste k nosné kapacitě 1000 tun. Při lovu 50 a 100 tun za rok se biomasa ustálí na
         nižších hodnotách, přibližně 887 a 724 tun. Při lovu 125 tun za rok biomasa klesá stále pomaleji
         a ani po šedesáti letech se zcela neustálí; na konci sledovaného období činí přibližně 530 tun. Při lovu
-        150 tun za rok biomasa klesá stále rychleji a populace přibližně po 18,6 roku vymře (křížek). Zvýšení
+        150 tun za rok biomasa klesá stále rychleji a populace přibližně po 19 letech vymře. Zvýšení
         lovu o 25 tun za rok tak rozhoduje mezi přežitím a zhroucením populace.
         """,
     zaver=r"""
@@ -491,32 +457,26 @@ V4 = Vzor(
         hodnoty_a21 = [0.3, 0.6, 1.0]  # vliv druhu 1 na druh 2
         t = np.linspace(0, 60, 601)    # časy, ve kterých počítáme řešení (roky)
 
-        reseni = {}
+        druh1 = pd.DataFrame(index=t)
+        druh2 = pd.DataFrame(index=t)
         for a21 in hodnoty_a21:
-            vysledek = solve_ivp(model_konkurence, (t[0], t[-1]), z0, args=(r1, r2, K1, K2, a12, a21),
-                                 t_eval=t, rtol=1e-8, atol=1e-8)
-            reseni[a21] = vysledek.y
+            reseni = solve_ivp(model_konkurence, (0, 60), z0, args=(r1, r2, K1, K2, a12, a21), t_eval=t)
+            druh1[a21], druh2[a21] = reseni.y
         """,
     kod_graf="""
-        barvy = plt.cm.viridis(np.linspace(0, 0.85, len(hodnoty_a21)))
-
-        fig, ax = plt.subplots()
-        for a21, barva in zip(hodnoty_a21, barvy):
-            x, y = reseni[a21]
-            ax.plot(t, x, color=barva, label=f"$\\\\alpha_{{21}}$ = {cz(a21, 1)}")
-            ax.plot(t, y, color=barva, linestyle="--")
-        ax.plot([], [], color="gray", label="druh 1 (plná čára)")
-        ax.plot([], [], color="gray", linestyle="--", label="druh 2 (čárkovaná čára)")
-        ax.set(xlabel="čas $t$ (roky)", ylabel="velikost populace (počet jedinců)", ylim=(0, 1100),
-               title="Vývoj dvou konkurujících si populací pro různé hodnoty $\\\\alpha_{21}$")
-        ceske_osy(ax)
-        ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1))
+        fig, ax = plt.subplots(figsize=(9, 5))
+        for i, a21 in enumerate(hodnoty_a21):
+            ax.plot(t, druh1[a21], color=f"C{i}", label=rf"$\\alpha_{{21}}$ = {a21}")
+            ax.plot(t, druh2[a21], color=f"C{i}", linestyle="--")
+        ax.set(xlabel="čas $t$ (roky)", ylabel="velikost populace (počet jedinců)",
+               title=r"Vývoj dvou konkurujících si populací pro různé hodnoty $\\alpha_{21}$")
+        ax.grid()
+        ax.legend(title="plná čára: druh 1, čárkovaná: druh 2")
         plt.show()
         """,
     graf_anglicky=[
         ("Vývoj dvou konkurujících si populací pro různé hodnoty", "Two competing populations for different values of"),
-        ("druh 1 (plná čára)", "species 1 (solid line)"),
-        ("druh 2 (čárkovaná čára)", "species 2 (dashed line)"),
+        ("plná čára: druh 1, čárkovaná: druh 2", "solid: species 1, dashed: species 2"),
     ],
     komentar=r"""
         Graf zobrazuje vývoj obou populací pro tři hodnoty koeficientu $\alpha_{21}$; plné čáry odpovídají
@@ -600,29 +560,20 @@ V5 = Vzor(
         hodnoty_a = [0, 0.25, 0.5, 0.75, 1]  # intenzity Alleeho efektu
         t = np.linspace(0, 30, 601)          # časy, ve kterých počítáme řešení (roky)
 
-        reseni = {}
+        reseni = pd.DataFrame(index=t)
         for a in hodnoty_a:
-            vysledek = solve_ivp(model_allee, (t[0], t[-1]), [x0], args=(r, K, a), t_eval=t,
-                                 rtol=1e-8, atol=1e-10)
-            reseni[a] = vysledek.y[0]
+            reseni[f"a = {a}"] = solve_ivp(model_allee, (0, 30), [x0], args=(r, K, a), t_eval=t).y[0]
         """,
     kod_graf="""
-        barvy = plt.cm.viridis(np.linspace(0, 0.85, len(hodnoty_a)))
-
-        fig, ax = plt.subplots()
-        for a, barva in zip(hodnoty_a, barvy):
-            popisek = f"$a$ = {cz(a)}" + (" (logistický model)" if a == 0 else "")
-            ax.plot(t, reseni[a], color=barva, label=popisek)
+        ax = reseni.plot(figsize=(9, 5), grid=True, xlabel="čas $t$ (roky)",
+                         ylabel="velikost populace $x$ (podíl nosné kapacity)",
+                         title="Růst populace pro různé intenzity Alleeho efektu")
         ax.axhline(K, color="gray", linestyle="--", label="nosná kapacita $K$")
-        ax.set(xlabel="čas $t$ (roky)", ylabel="velikost populace $x$ (podíl nosné kapacity)", ylim=(0, 1.1),
-               title="Růst populace pro různé intenzity Alleeho efektu")
-        ceske_osy(ax)
-        ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1))
+        ax.legend()
         plt.show()
         """,
     graf_anglicky=[
         ("Růst populace pro různé intenzity Alleeho efektu", "Population growth for different Allee effect strengths"),
-        ("(logistický model)", "(logistic model)"),
         ("velikost populace $x$ (podíl nosné kapacity)", "population size $x$ (fraction of capacity)"),
     ],
     komentar=r"""
@@ -755,7 +706,7 @@ def sestav(vzor: Vzor, chyby: frozenset[str] = frozenset(), bez_vysvetleni: tupl
             "## Numerické řešení\n\n"
             + text(vzor.reseni_text_strucne if "vysvetleni" in chyby and vzor.reseni_text_strucne else vzor.reseni_text)
         ),
-        code(SETUP),
+        code(IMPORTY_PANDAS if vzor.pandas else IMPORTY),
         code(dedent(kod_model) + "\n\n\n" + dedent(vzor.kod_vypocet)),
         md("## Vizualizace"),
         code(kod_graf),
@@ -794,6 +745,9 @@ VARIANTY = [
 def spust(nb, cil: Path) -> None:
     print(f"Spouštím {cil.relative_to(ROOT)} …", flush=True)
     NotebookClient(nb, timeout=300, kernel_name="python3", resources={"metadata": {"path": str(cil.parent)}}).execute()
+    chyby = [o["evalue"] for c in nb.cells for o in c.get("outputs", []) if o.get("output_type") == "error"]
+    if chyby:
+        raise RuntimeError(f"{cil.name}: chyba při spuštění: {chyby[0]}")
     nbformat.write(nb, cil)
 
 

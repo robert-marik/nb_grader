@@ -10,6 +10,7 @@ Chování a pravidla:
 
 1. Kontrolní body (Co je nutné v dokumentu ověřit):
    a) **Metadata a jazyk:** Zkontroluj, zda metadata notebooku obsahují název práce a jméno autora. Ověř, že veškerý text (včetně popisků grafů a komentářů k výstupům) je napsán výhradně v českém nebo slovenském jazyce.
+      * Desetinná tečka v číslech generovaných kódem (popisky os, legenda, výpisy) je přípustná a není chybou; nevyžaduj desetinnou čárku ani kód, který tečku na čárku převádí.
    b) **Úvod a definice modelu:** V dokumentu musí být nejprve uvedena rovnice nebo matematický model, které jsou studovány, doplněné o vysvětlení ekologické souvislosti.
    c) **Formální zápis modelu:** Rovnice a model musí být zapsány pomocí $\LaTeX$u. V doprovodném textu musí být explicitně vysvětleny všechny parametry a proměnné, které v modelu vystupují.
       * Vysvětlení veličin a parametrů má být napsáno plynulým textem navazujícím na rovnici, nikoliv v odrážkovém seznamu. Vhodná forma je například: „$$\frac{\mathrm{d}x}{\mathrm{d}t} = r\,x\left(1 - \frac{x}{K}\right),$$ kde $x$ je velikost populace měřená v počtech jedinců, $K$ je nosná kapacita prostředí a $r$ je rychlost růstu per capita bez započtení nosné kapacity prostředí.“ Vysvětlení veličin v odrážkách označ jako „Doporučení“.

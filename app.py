@@ -20,6 +20,7 @@ from grader.review import (
     ReviewResult,
     list_models,
     load_skill,
+    recommended_index,
     referenced_cells,
     review_document,
 )
@@ -149,10 +150,14 @@ with st.sidebar:
     model = st.selectbox(
         "Model",
         models,
-        index=0,
+        index=recommended_index(models),
         accept_new_options=True,
         help="Seznam se načítá z API podle vašeho klíče, nejnovější modely jsou nahoře. "
         "Modely Flash jsou rychlé a levné, Pro jsou důkladnější. Název modelu lze i napsat.",
+    )
+    st.caption(
+        "💡 **Doporučení:** vybírejte rychlé a levné modely, tj. **Gemini Flash-Lite** verze **3.1** nebo **3.5**. "
+        "Na kontrolu notebooků stačí a odpověď je výrazně rychlejší i levnější než u modelů Pro."
     )
     if models_error:
         st.caption(f"⚠️ Seznam modelů se nepodařilo načíst: {models_error}")

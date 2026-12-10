@@ -133,6 +133,11 @@ def list_models(api_key: str) -> list[str]:
     return sorted(set(names), key=_version_key)
 
 
+def recommended_index(models: list[str]) -> int:
+    """Index doporučeného modelu (Flash-Lite 3.5 nebo 3.1, nejnovější první); jinak 0."""
+    return next((i for i, m in enumerate(models) if "flash-lite" in m and re.search(r"3\.[15]", m)), 0)
+
+
 # --- Analýza --------------------------------------------------------------
 
 
