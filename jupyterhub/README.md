@@ -1,11 +1,15 @@
 # Kontrola notebooku přímo v JupyterHubu (TLJH)
 
-Rozšíření JupyterLabu `nbcheck` přidá příkaz **Zkontrolovat notebook (AI)**. Příkaz pošle otevřený notebook,
-i neuložený, skriptu, který určí admin. Výsledek se zobrazí v panelu vpravo od notebooku.
+Rozšíření JupyterLabu `nbcheck` přidá do menu **Kontrola** podmenu **Zkontrolovat notebook pro předmět DMP**
+se seznamem modelů Gemini, které jsou právě dostupné pro klíč studenta. Nejnovější jsou nahoře, model
+předvolený v NBI je označený „(výchozí)“. Student tak může zkusit nejlepší model, na který dosáhne.
+Zvolený model pošle otevřený notebook, i neuložený, skriptu, který určí admin. Výsledek se zobrazí v panelu
+vpravo od notebooku.
 Výchozí skript [`check.py`](check.py) používá stejné jádro jako Streamlit aplikace (`grader/`, pravidla v
 [`skill.md`](../skill.md)) a **Gemini klíč studenta z Notebook Intelligence** (`~/.jupyter/nbi/config.json`,
-položka `api_key`). Model bere odtamtud (`model_id`), jinak z `/opt/tljh/user/share/jupyter/nbi/config.json`,
-jinak `gemini-3.1-flash-lite`. Studenti bez klíče dostanou hlášku, ať ho nastaví v NBI → Settings.
+položka `api_key`). Výchozí model bere odtamtud (`model_id`), jinak z `/opt/tljh/user/share/jupyter/nbi/config.json`,
+jinak `gemini-3.1-flash-lite`. Studentům bez klíče se místo seznamu modelů ukáže hláška, ať ho nastaví v NBI → Settings.
+Po nastavení klíče stačí v podmenu kliknout na poslední položku **Načíst seznam modelů znovu**.
 
 Ověřeno s TLJH 2.0.0, JupyterLab 4.6.6, google-genai 3.6.1.
 
@@ -13,7 +17,7 @@ Ověřeno s TLJH 2.0.0, JupyterLab 4.6.6, google-genai 3.6.1.
 
 ```bash
 sudo git clone https://github.com/robert-marik/nb_grader /opt/nb_grader
-sudo /opt/tljh/user/bin/pip install nbcheck-0.2.0-py3-none-any.whl markdown
+sudo /opt/tljh/user/bin/pip install nbcheck-0.3.0-py3-none-any.whl markdown
 ```
 
 Wheel je příloha [GitHub release](https://github.com/robert-marik/nb_grader/releases), nebo ho sestavte
@@ -28,8 +32,9 @@ skript se spouští při každé kontrole znovu. Nový wheel je potřeba jen př
 
 ## Kde se příkaz zobrazuje
 
-Ve výchozím stavu je v menu **Kontrola**, v paletě příkazů (Ctrl+Shift+C) a v kontextovém menu notebooku
-(pravé tlačítko). Tlačítko v liště notebooku je vypnuté, aby nepřekáželo, když se hub používá i na jinou práci.
+Ve výchozím stavu je výběr modelu v menu **Kontrola**. Kontrolu výchozím modelem spustí také paleta příkazů
+(Ctrl+Shift+C) a kontextové menu notebooku (pravé tlačítko). Tlačítko **Kontrola DMP** v liště notebooku,
+rovněž s výchozím modelem, je vypnuté, aby nepřekáželo, když se hub používá i na jinou práci.
 Admin to přepne pro všechny v `/opt/tljh/user/share/jupyter/lab/settings/overrides.json`.
 Soubor vytvořte, pokud neexistuje. Změna se projeví po *Stop All*.
 
@@ -55,8 +60,10 @@ c.NbCheck.command = ["/opt/tljh/user/bin/python3", "/opt/nb_grader/jupyterhub/ch
 c.NbCheck.timeout = 300  # s, pak se skript ukončí
 ```
 
-Rozhraní skriptu: **stdin = JSON notebooku, `NBCHECK_PATH` = cesta k notebooku, stdout = Markdown
-pro studenta, exit ≠ 0 → text ze stderr se ukáže jako chyba.** Skript běží pod studentem.
+Rozhraní skriptu: **stdin = JSON notebooku, `NBCHECK_PATH` = cesta k notebooku, `NBCHECK_MODEL` = model
+zvolený v menu (prázdné = výchozí), stdout = Markdown pro studenta, exit ≠ 0 → text ze stderr se ukáže jako chyba.**
+Pro podmenu se skript volá s parametrem `--models` a vypíše `{"models": [...], "default": "..."}`.
+Při chybě se poslední řádek stderr ukáže v podmenu místo seznamu. Skript běží pod studentem.
 Různá pravidla pro různé úlohy: skript si je může vybrat podle `NBCHECK_PATH`.
 
 Test skriptu bez Labu, pod uživatelem s klíčem v NBI:
@@ -70,12 +77,13 @@ Stačí kdekoli s node ≥ 20:
 ```bash
 cd jupyterhub
 python3 -m venv /tmp/nbb && . /tmp/nbb/bin/activate && pip install jupyterlab==4.6.6 build
-jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.2.0-py3-none-any.whl
+jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.3.0-py3-none-any.whl
 ```
 
 ## Soubory
 
 - `src/index.ts` – příkaz a panel s reportem
-- `schema/plugin.json` – kde se příkaz zobrazuje (menu, kontextové menu, tlačítko v liště)
+- `schema/plugin.json` – kde se příkaz zobrazuje (menu, kontextové menu, tlačítko v liště). Podmenu má
+  20 pevných položek (`slot` 0–19), které se naplní názvy modelů. Nepoužité jsou skryté.
 - `nbcheck/__init__.py` – serverová část: `POST /nbcheck` spustí skript (`python nbcheck/__init__.py` = self-test)
 - `check.py` – výchozí skript nad `grader/`
