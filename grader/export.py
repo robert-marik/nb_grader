@@ -1,4 +1,4 @@
-"""Sestavení výsledné zpětné vazby: Markdown (dle skill.md) a HTML pro vložení do Canvasu."""
+"""Sestavení výsledné zpětné vazby: Markdown (dle skill.md) a HTML."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def review_to_markdown(review: Review, included: list[bool] | None = None, inclu
     return "\n".join(out).strip() + "\n"
 
 
-# --- Markdown → HTML pro Canvas ----------------------------------------------
+# --- Markdown → HTML ---------------------------------------------------------
 
 _CODE_RE = re.compile(r"(`{3,}|~{3,}).*?\n.*?\1|`[^`\n]+`", re.S)
 _DISPLAY_MATH_RE = re.compile(r"\$\$(.+?)\$\$", re.S)
@@ -63,8 +63,8 @@ _UNSAFE_HREF_RE = re.compile(r'href="\s*(?:javascript|data|vbscript):[^"]*"', re
 _INLINE_MATH_RE = re.compile(r"(?<![\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)")
 
 
-def markdown_to_canvas_html(text: str) -> str:
-    """Převede Markdown na HTML. Matematiku převede na zápis, který Canvas vykreslí:
+def markdown_to_html(text: str) -> str:
+    """Převede Markdown na HTML. Matematiku převede na zápis, který vykreslí MathJax:
     řádkovou jako \\( … \\) a samostatnou jako $$ … $$.
 
     Text pochází z výstupu modelu, který cituje studentskou práci, proto se surové HTML

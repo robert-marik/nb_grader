@@ -1,7 +1,7 @@
 # Kontrola studentských notebooků
 
 Streamlit aplikace, která pomocí modelu Gemini kontroluje studentské Jupyter notebooky
-po formální, metodické a strukturní stránce a připraví zpětnou vazbu pro vložení do Canvasu.
+po formální, metodické a strukturní stránce a připraví zpětnou vazbu pro studenta.
 Pravidla kontroly jsou v souboru [`skill.md`](skill.md) – posílají se modelu jako systémová instrukce
 a lze je upravovat bez zásahu do kódu.
 
@@ -38,7 +38,7 @@ Klíč lze zadat i přímo v aplikaci v levém panelu. Přehled všech příkaz�
 4. Vedle nálezů vidíte vykreslený odevzdaný notebook; u buněk jsou štítky s čísly nálezů, které se jich týkají.
    Notebook lze stáhnout i jako PDF (vzhled jako v Jupyteru, včetně vzorců a grafů).
 5. Nálezy, se kterými nesouhlasíte, vyřadíte zaškrtávátkem a zpětnou vazbu zkopírujete
-   jedním tlačítkem jako formátovaný text do Canvasu (případně stáhnete jako Markdown nebo HTML).
+   jedním tlačítkem jako formátovaný text (případně stáhnete jako Markdown nebo HTML).
 
 ## Struktura
 
@@ -46,7 +46,7 @@ Klíč lze zadat i přímo v aplikaci v levém panelu. Přehled všech příkaz�
 - `skill.md` – pokyny pro kontrolu
 - `grader/notebook.py` – převod notebooku na text a obrázky
 - `grader/review.py` – volání Gemini a schéma odpovědi
-- `grader/export.py` – sestavení zpětné vazby (Markdown, HTML pro Canvas)
+- `grader/export.py` – sestavení zpětné vazby (Markdown a HTML)
 - `grader/samples.py` – vzorové notebooky dostupné v aplikaci
 - `grader/pdf.py` – export notebooku do PDF (nbconvert + Chromium přes Playwright)
 - `vzory/` – vzorové notebooky splňující všechny body ze `skill.md`; generuje je `scripts/vytvor_vzory.py`

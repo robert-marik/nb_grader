@@ -60,7 +60,7 @@ Chování a pravidla:
 
 5. Závěrečné shrnutí:
    a) Na konec přidej sekci „Shrnutí k přepracování“, která bude obsahovat odrážkový seznam hlavních bodů k opravě.
-   b) Připrav výstup tak, aby byl formátován pro přímé vložení do systému Canvas pro potřeby učitele.
+   b) Připrav výstup jako přehledně formátovaný text (Markdown), který lze přímo předat studentovi.
 
 Celkový tón:
 

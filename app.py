@@ -9,7 +9,7 @@ import re
 
 import streamlit as st
 
-from grader.export import SEVERITY_LABEL, labeled, markdown_to_canvas_html, review_to_markdown
+from grader.export import SEVERITY_LABEL, labeled, markdown_to_html, review_to_markdown
 from grader.notebook import CellOutput, ParsedDocument, parse_document
 from grader.pdf import PdfError, notebook_to_pdf
 from grader.review import (
@@ -82,7 +82,7 @@ def reset_selection(fid: str) -> None:
 
 
 def copy_button(html_body: str, plain: str) -> None:
-    """Tlačítko, které zkopíruje formátovaný text (HTML) do schránky – pro vložení do editoru Canvasu."""
+    """Tlačítko, které zkopíruje formátovaný text (HTML) do schránky – pro vložení do textového editoru."""
     payload = json.dumps({"html": html_body, "plain": plain}).replace("</", "<\\/")
     st.iframe(
         f"""
@@ -114,7 +114,7 @@ def copy_button(html_body: str, plain: str) -> None:
         "text/html": new Blob([data.html], {{type: "text/html"}}),
         "text/plain": new Blob([data.plain], {{type: "text/plain"}}),
       }})]);
-      done("✔ Zkopírováno – vložte do editoru v Canvasu (Ctrl+V)");
+      done("✔ Zkopírováno – vložte do editoru (Ctrl+V)");
     }} catch (e) {{ fallback(); }}
   }};
 </script>
@@ -183,7 +183,7 @@ with st.sidebar:
     st.divider()
     st.caption(
         "**Postup:** 1) nahrajte notebooky · 2) spusťte kontrolu · 3) projděte nálezy a vypněte ty, "
-        "se kterými nesouhlasíte · 4) zkopírujte zpětnou vazbu do Canvasu."
+        "se kterými nesouhlasíte · 4) zkopírujte nebo stáhněte zpětnou vazbu."
     )
 
 
@@ -192,7 +192,7 @@ with st.sidebar:
 st.title("📝 Kontrola studentských notebooků")
 st.caption(
     "Formální, metodická a strukturní kontrola Jupyter notebooků podle pokynů v `skill.md`. "
-    "Výsledek je připravený pro vložení do Canvasu; hodnocení zůstává na učiteli."
+    "Výsledkem je zpětná vazba pro studenta; hodnocení zůstává na učiteli."
 )
 
 uploads = st.file_uploader(
@@ -397,27 +397,24 @@ def render_export(fid: str, res: ReviewResult) -> None:
     included = [i not in excluded(fid) for i in range(len(res.review.nalezy))]
     with_checklist = st.toggle("Přidat přehled kontrolních bodů", value=False, key=f"chk_{fid}")
     md_text = review_to_markdown(res.review, included, include_checklist=with_checklist)
-    html_text = markdown_to_canvas_html(md_text)
+    html_text = markdown_to_html(md_text)
     stem = docs[fid].name.rsplit(".", 1)[0]
 
     st.markdown(
         f"Do zpětné vazby je zahrnuto **{sum(included)} z {len(included)}** nálezů. "
-        "Tlačítkem zkopírujete formátovaný text – v Canvasu jej vložte do editoru obsahu (Ctrl+V); "
-        "matematické vzorce Canvas vykreslí automaticky."
+        "Tlačítkem zkopírujete formátovaný text, který vložíte do editoru (Ctrl+V), "
+        "nebo zpětnou vazbu stáhnete jako Markdown či HTML."
     )
     copy_button(html_text, md_text)
     d1, d2, _ = st.columns([1, 1, 2])
     d1.download_button("⬇️ Markdown (.md)", md_text, f"{stem}_zpetna_vazba.md", "text/markdown", width="stretch")
     d2.download_button("⬇️ HTML (.html)", html_text, f"{stem}_zpetna_vazba.html", "text/html", width="stretch")
 
-    view = st.segmented_control(
-        "Zobrazení", ["Náhled", "Markdown", "HTML pro Canvas"], default="Náhled", key=f"view_{fid}"
-    )
+    view = st.segmented_control("Zobrazení", ["Náhled", "Markdown", "HTML"], default="Náhled", key=f"view_{fid}")
     with st.container(border=True, height=600):
         if view == "Markdown":
             st.code(md_text, language="markdown", wrap_lines=True)
-        elif view == "HTML pro Canvas":
-            st.caption("Alternativa: v editoru Canvasu přepněte do režimu HTML (ikona </>) a vložte tento kód.")
+        elif view == "HTML":
             st.code(html_text, language="html", wrap_lines=True)
         else:
             st.markdown(md_text)
@@ -625,7 +622,7 @@ def render_detail(fid: str) -> None:
             run_review([fid])
             st.rerun()
 
-        labels = ["🔎 Nálezy", "✅ Kontrolní body", "📤 Pro Canvas"]
+        labels = ["🔎 Nálezy", "✅ Kontrolní body", "📤 Zpětná vazba"]
         if not side_by_side:
             labels.append("📓 Odevzdaný notebook")
         labels.append("🤖 Vstup pro model")
@@ -642,7 +639,7 @@ def render_detail(fid: str) -> None:
                         st.caption(cp.komentar)
                     else:
                         st.markdown(f"❔ **{label}** — model bod nevyhodnotil")
-        with tabs["📤 Pro Canvas"]:
+        with tabs["📤 Zpětná vazba"]:
             render_export(fid, res)
         if "📓 Odevzdaný notebook" in tabs:
             with tabs["📓 Odevzdaný notebook"]:

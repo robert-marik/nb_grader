@@ -1,7 +1,7 @@
 import base64
 import json
 
-from grader.export import markdown_to_canvas_html, review_to_markdown
+from grader.export import markdown_to_html, review_to_markdown
 from grader.notebook import parse_document
 from grader.review import Checkpoint, Finding, Review, _version_key
 
@@ -98,13 +98,13 @@ def test_review_markdown_respects_selection():
     assert "Kontrolní body" in review_to_markdown(sample_review(), include_checklist=True)
 
 
-def test_canvas_html_math_and_code():
-    html = markdown_to_canvas_html(review_to_markdown(sample_review()))
+def test_html_math_and_code():
+    html = markdown_to_html(review_to_markdown(sample_review()))
     assert r"\(r_{max}\)" in html  # podtržítka nesmí Markdown převést na kurzívu
     assert "<em>" not in html
     assert "<code" in html and "&quot;title&quot;" in html
-    assert markdown_to_canvas_html("$$\na < b\n$$") == "<p>$$a &lt; b$$</p>"
-    assert markdown_to_canvas_html("cena 5 $ a 6 $") == "<p>cena 5 $ a 6 $</p>"
+    assert markdown_to_html("$$\na < b\n$$") == "<p>$$a &lt; b$$</p>"
+    assert markdown_to_html("cena 5 $ a 6 $") == "<p>cena 5 $ a 6 $</p>"
 
 
 def test_model_sorting_prefers_newest_stable_flash():
@@ -112,8 +112,8 @@ def test_model_sorting_prefers_newest_stable_flash():
     assert sorted(names, key=_version_key)[0] == "gemini-3-flash"
 
 
-def test_canvas_html_escapes_raw_html():
-    html = markdown_to_canvas_html('Citace: <img src=x onerror="alert(1)"> a [odkaz](javascript:alert(1)) a `<b>`')
+def test_html_escapes_raw_html():
+    html = markdown_to_html('Citace: <img src=x onerror="alert(1)"> a [odkaz](javascript:alert(1)) a `<b>`')
     assert "<img" not in html and "&lt;img" in html
     assert "javascript:" not in html
     assert "<code>&lt;b&gt;</code>" in html
@@ -173,13 +173,13 @@ def test_metadata_fix_is_normalized():
     assert normalize_markdown(escaped) == 'Vložte:\n\n```json\n{\n  "title": "Název práce"\n}\n```'
 
 
-def test_metadata_fix_in_canvas_html():
+def test_metadata_fix_in_html():
     review = sample_review()
     review.nalezy[0] = review.nalezy[0].model_copy(update={"oprava": METADATA_FIX})
     review = Review.model_validate(review.model_dump())  # projde validátory jako odpověď modelu
     md = review_to_markdown(review)
     assert "**Doporučená oprava:**\n\n1. Otevřete" in md
-    html = markdown_to_canvas_html(md)
+    html = markdown_to_html(md)
     assert '<pre><code class="language-json">{\n  &quot;title&quot;: &quot;Název práce&quot;,' in html
     assert "```" not in html
 
