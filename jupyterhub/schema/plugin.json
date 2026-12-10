@@ -1,0 +1,25 @@
+{
+  "title": "Kontrola notebooku",
+  "description": "Kde je příkaz Zkontrolovat notebook (AI).",
+  "jupyter.lab.menus": {
+    "main": [
+      {
+        "id": "jp-mainmenu-nbcheck",
+        "label": "Kontrola",
+        "rank": 80,
+        "items": [{ "command": "nbcheck:check" }]
+      }
+    ],
+    "context": [
+      { "command": "nbcheck:check", "selector": ".jp-Notebook", "rank": 100 }
+    ]
+  },
+  "jupyter.lab.toolbars": {
+    "Notebook": [
+      { "name": "nbcheck", "command": "nbcheck:check", "rank": 1000, "disabled": true }
+    ]
+  },
+  "type": "object",
+  "properties": {},
+  "additionalProperties": false
+}

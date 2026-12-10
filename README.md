@@ -5,6 +5,8 @@ po formální, metodické a strukturní stránce a připraví zpětnou vazbu pro
 Pravidla kontroly jsou v souboru [`skill.md`](skill.md) – posílají se modelu jako systémová instrukce
 a lze je upravovat bez zásahu do kódu.
 
+Kontrola jde spustit i přímo v JupyterHubu (TLJH) z menu **Kontrola** v JupyterLabu: viz [`jupyterhub/`](jupyterhub/README.md).
+
 ## Spuštění na lokále
 
 Potřebujete pouze [uv](https://docs.astral.sh/uv/getting-started/installation/) a `make`.
@@ -51,4 +53,5 @@ Klíč lze zadat i přímo v aplikaci v levém panelu. Přehled všech příkaz�
 - `grader/pdf.py` – export notebooku do PDF (nbconvert + Chromium přes Playwright)
 - `vzory/` – vzorové notebooky splňující všechny body ze `skill.md`; generuje je `scripts/vytvor_vzory.py`
 - `vzory_chybne/` – tytéž notebooky se záměrnými chybami pro testování aplikace; seznam chyb je v `_KLIC_CHYB.md`
+- `jupyterhub/` – rozšíření JupyterLabu pro kontrolu přímo v JupyterHubu
 - `requirements.txt` – generovaný z `uv.lock` (`make requirements`) pro prostředí bez uv, např. Streamlit Community Cloud

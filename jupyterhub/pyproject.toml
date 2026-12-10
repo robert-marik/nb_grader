@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nbcheck"
+version = "0.2.0"
+description = "Kontrola notebooku skriptem od admina (menu Kontrola v JupyterLabu)"
+requires-python = ">=3.11"
+dependencies = ["jupyter_server>=2"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["nbcheck"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"nbcheck/labextension" = "share/jupyter/labextensions/nbcheck"
+"jupyter-config" = "etc/jupyter"
