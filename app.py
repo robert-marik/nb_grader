@@ -1,249 +1,590 @@
-import streamlit as st
+"""Kontrola studentských Jupyter notebooků pomocí Gemini – Streamlit aplikace."""
+
+from __future__ import annotations
+
+import hashlib
 import json
-from google import genai
-from google.genai import types
+import os
+import re
 
-# Nastavení stránky Streamlit
-st.set_page_config(
-    page_title="AI Mentor - Hodnocení studentů",
-    page_icon="🎓",
-    layout="wide",
-    initial_sidebar_state="expanded"
+import streamlit as st
+
+from grader.export import SEVERITY_LABEL, labeled, markdown_to_canvas_html, review_to_markdown
+from grader.notebook import CellOutput, ParsedDocument, parse_document
+from grader.pdf import PdfError, notebook_to_pdf
+from grader.review import (
+    AREAS,
+    CHECKPOINTS,
+    FALLBACK_MODELS,
+    ReviewError,
+    ReviewResult,
+    list_models,
+    load_skill,
+    referenced_cells,
+    review_document,
 )
 
+st.set_page_config(page_title="Kontrola notebooků", page_icon="📝", layout="wide")
 
-prompt = """
-Analyzuj následující text studenta a vytvoř zpětnou vazbu zaměřenou výhradně na formální nedostatky.
+STATUS_ICON = {"splneno": "✅", "nedostatky": "⚠️", "chybi": "❌"}
+STATUS_TEXT = {"splneno": "Splněno", "nedostatky": "S nedostatky", "chybi": "Chybí"}
 
-Požadavky na zpětnou vazbu:
+if "results" not in st.session_state:
+    st.session_state.results = {}  # file_id -> ReviewResult | str (chybová zpráva)
 
-* Používej věcný, profesionální a neutrální tón.
-* Nehodnoť studenta ani jeho schopnosti, zaměř se pouze na text.
-* Nevkládej ironické, zlehčující, mentorující ani hovorové formulace.
-* Nepoužívej obraty typu „tady narážíme na“, „učitelské fajnšmekerství“, „sice funguje, ale“, „správně by bylo“ bez vysvětlení apod.
-* Formát Markdown, matematika pomocí LaTeXu.
-* Jazyk čeština nebo slovenština.
 
-Každou chybu popiš konkrétně:
-* uveď, kde se vyskytuje,
-* vysvětli, v čem spočívá,
-* zdůvodni, proč je daný zápis nebo řešení z formálního hlediska nevhodné nebo nesprávné,
-* uveď doporučení pro opravu.
+# --- Pomocné funkce -----------------------------------------------------------
 
-Pokud je to vhodné, přidej příklad správného zápisu.
 
-Piš tak, aby zpětná vazba sloužila jako seznam konkrétních úprav před odevzdáním opravené verze.
+def env_api_key() -> str:
+    key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+    if not key:
+        try:
+            key = st.secrets.get("GEMINI_API_KEY", "")
+        except Exception:  # žádný soubor secrets.toml
+            key = ""
+    return key
 
-Zaměř se pouze na skutečné formální nedostatky (matematický zápis, notace, struktura řešení, označování veličin, jednotky, odkazy na obrázky/tabulky, typografická pravidla, pravopis apod.).
 
-Nevytvářej chyby, které v textu nejsou.
+@st.cache_data(show_spinner=False)
+def parse_cached(name: str, raw: bytes) -> ParsedDocument:
+    return parse_document(name, raw)
 
-Pokud je některá část pouze doporučením, nikoliv chybou, označ ji jako „Doporučení“.
 
-Výstup strukturovaně rozděl do jednotlivých bodů.
+@st.cache_data(show_spinner=False, max_entries=30)
+def pdf_cached(raw: bytes, title: str | None) -> bytes:
+    return notebook_to_pdf(raw, title)
 
-Musíš se striktně zaměřit na adresnost: v sekci 'oblasti_ke_zlepseni' vždy cituj přesný kus textu/kódu ('kontext_textu') z dokumentu, kterého se kritika týká, aby student přesně věděl, kde udělal chybu. Hodnoť gramatiku, věcnou správnost, strukturu argumentace, čistotu kódu (pokud je přítomen) a dodržování formátu. 
 
-Na závěr přidej stručné shrnutí:
+@st.cache_data(show_spinner=False, ttl=3600)
+def models_cached(api_key: str) -> list[str]:
+    return list_models(api_key)
 
-Shrnutí k přepracování
-* bod 1
-* bod 2
-* bod 3
 
-"""
+def file_id(name: str, raw: bytes) -> str:
+    return hashlib.sha256(name.encode() + raw).hexdigest()[:16]
 
-# Pomocná funkce pro konverzi .ipynb do čistého Markdownu
-def convert_ipynb_to_md(file_content):
-    try:
-        notebook = json.loads(file_content)
-        md_lines = []
-        
-        # Kontrola základní struktury notebooku
-        if 'cells' not in notebook:
-            return "Chyba: Neplatný formát Jupyter Notebooku."
-            
-        for i, cell in enumerate(notebook.get('cells', [])):
-            cell_type = cell.get('cell_type')
-            source = "".join(cell.get('source', []))
-            
-            if cell_type == 'markdown':
-                md_lines.append(source + "\n")
-            elif cell_type == 'code':
-                md_lines.append(f"\n### [Buňka {i+1}] Zdrojový kód\n```python\n{source}\n```\n")
-                
-                # Zpracování výstupů z buňky (pokud existují)
-                outputs = cell.get('outputs', [])
-                for out in outputs:
-                    if out.get('output_type') == 'stream' and 'text' in out:
-                        text = "".join(out.get('text', []))
-                        md_lines.append(f"*Výstup spuštění:*\n```text\n{text}\n```\n")
-                    elif out.get('output_type') in ['execute_result', 'display_data'] and 'data' in out:
-                        data = out.get('data', {})
-                        if 'text/plain' in data:
-                            text = "".join(data['text/plain'])
-                            md_lines.append(f"*Výstup spuštění:*\n```text\n{text}\n```\n")
-        return "\n".join(md_lines)
-    except Exception as e:
-        return f"Chyba při konverzi Jupyter Notebooku: {str(e)}"
 
-# Hlavní UI aplikace
-st.title("🎓 Profesionální AI Mentor")
-st.subheader("Detailní zpětná vazba pro studentské práce (Markdown & Jupyter Notebooks)")
-st.markdown(
-    "Nahrajte svou práci ve formátu **Markdown (.md)** nebo **Jupyter Notebook (.ipynb)**. "
-    "Pokročilý model AI provede hloubkovou analýzu, ohodnotí vaši práci a poskytne adresnou zpětnou vazbu vázanou přímo na váš text."
-)
+def excluded(fid: str) -> set[int]:
+    """Indexy nálezů, které učitel vyřadil ze zpětné vazby (drženo mimo stav widgetů,
+    aby výběr přežil i skrytí nálezu filtrem)."""
+    return st.session_state.setdefault(f"excluded_{fid}", set())
 
-# Postranní panel (Sidebar) pro konfiguraci
-st.sidebar.header("⚙️ Nastavení a API")
-api_key_input = st.sidebar.text_input("Zadejte Google Gemini API Klíč:", type="password", help="Klíč získáte zdarma v Google AI Studio.")
-model_choice = st.sidebar.selectbox("Zvolte model:", ["gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"], index=0, help="Flash je extrémně rychlý, Pro je vhodný pro hlubší logickou analýzu.")
 
-st.sidebar.markdown("---")
-st.sidebar.markdown("### 📝 Jak aplikace funguje:")
-st.sidebar.write("1. Nahrajete soubor s úkolem.")
-st.sidebar.write("2. Jupyter zápisníky se automaticky transformují na strukturovaný text.")
-st.sidebar.write("3. AI zanalyzuje gramatiku, logiku, styl i kvalitu kódu.")
-st.sidebar.write("4. Získáte interaktivní přehled s konkrétními návrhy na opravu.")
+def toggle_finding(fid: str, i: int) -> None:
+    excluded(fid).symmetric_difference_update({i})
 
-# Výběr souboru
-uploaded_file = st.file_uploader("Vyberte soubor k analýze", type=["md", "ipynb"])
 
-if uploaded_file is not None:
-    file_name = uploaded_file.name
-    file_bytes = uploaded_file.read()
-    
-    # Detekce typu a zpracování obsahu
-    if file_name.endswith('.ipynb'):
-        st.info("🔄 Detekován Jupyter Notebook. Převádím obsah na formát Markdown...")
-        raw_content = file_bytes.decode("utf-8", errors="ignore")
-        markdown_content = convert_ipynb_to_md(raw_content)
+def reset_selection(fid: str) -> None:
+    st.session_state.pop(f"excluded_{fid}", None)
+
+
+def copy_button(html_body: str, plain: str) -> None:
+    """Tlačítko, které zkopíruje formátovaný text (HTML) do schránky – pro vložení do editoru Canvasu."""
+    payload = json.dumps({"html": html_body, "plain": plain}).replace("</", "<\\/")
+    st.iframe(
+        f"""
+<style>
+  body {{ margin: 0; font-family: "Source Sans Pro", sans-serif; }}
+  button {{ background: #ff4b4b; color: white; border: 0; border-radius: .5rem; padding: .5rem 1rem;
+           font-size: 1rem; cursor: pointer; }}
+  button:hover {{ background: #ff2b2b; }}
+  #m {{ margin-left: .75rem; color: #21c354; font-size: .95rem; }}
+</style>
+<button id="b">📋 Zkopírovat formátovanou zpětnou vazbu</button><span id="m"></span>
+<script>
+  const data = {payload};
+  const msg = document.getElementById("m");
+  const done = (t) => {{ msg.textContent = t; setTimeout(() => msg.textContent = "", 4000); }};
+  function fallback() {{
+    const el = document.createElement("div");
+    el.contentEditable = true; el.innerHTML = data.html;
+    document.body.appendChild(el);
+    const r = document.createRange(); r.selectNodeContents(el);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    const ok = document.execCommand("copy");
+    s.removeAllRanges(); el.remove();
+    done(ok ? "✔ Zkopírováno" : "Kopírování selhalo – použijte HTML níže.");
+  }}
+  document.getElementById("b").onclick = async () => {{
+    try {{
+      await navigator.clipboard.write([new ClipboardItem({{
+        "text/html": new Blob([data.html], {{type: "text/html"}}),
+        "text/plain": new Blob([data.plain], {{type: "text/plain"}}),
+      }})]);
+      done("✔ Zkopírováno – vložte do editoru v Canvasu (Ctrl+V)");
+    }} catch (e) {{ fallback(); }}
+  }};
+</script>
+""",
+        height=48,
+    )
+
+
+# --- Postranní panel ------------------------------------------------------------
+
+with st.sidebar:
+    st.header("⚙️ Nastavení")
+
+    default_key = env_api_key()
+    if default_key:
+        st.success("API klíč načten z prostředí (`GEMINI_API_KEY`).", icon="🔑")
+        override = st.text_input("Použít jiný klíč (nepovinné)", type="password")
+        api_key = override or default_key
     else:
-        st.info("📄 Detekován Markdown soubor. Načítám text...")
-        markdown_content = file_bytes.decode("utf-8", errors="ignore")
-        
-    # Náhled dokumentu
-    with st.expander("👁️ Zobrazit náhled převedeného/načteného dokumentu"):
-        st.markdown(markdown_content if markdown_content.strip() else "*Dokument je prázdný.*")
+        api_key = st.text_input(
+            "Gemini API klíč",
+            type="password",
+            help="Klíč získáte zdarma v Google AI Studiu (aistudio.google.com/apikey). "
+            "Lze jej také nastavit v proměnné prostředí `GEMINI_API_KEY` nebo v souboru `.env`.",
+        )
 
-    # Tlačítko pro spuštění analýzy
-    st.markdown("### 🚀 Spuštění evaluace")
-    if st.button("Analyzovat práci studenta", type="primary"):
-        if not api_key_input:
-            st.error("❌ Prosím, zadejte platný Gemini API klíč v levém panelu, abyste mohli spustit analýzu.")
-        elif not markdown_content.strip():
-            st.error("❌ Dokument neobsahuje žádný text k analýze.")
+    models, models_error = FALLBACK_MODELS, None
+    if api_key:
+        try:
+            models = models_cached(api_key) or FALLBACK_MODELS
+        except Exception as exc:
+            models_error = str(exc)
+    model = st.selectbox(
+        "Model",
+        models,
+        index=0,
+        accept_new_options=True,
+        help="Seznam se načítá z API podle vašeho klíče, nejnovější modely jsou nahoře. "
+        "Modely Flash jsou rychlé a levné, Pro jsou důkladnější. Název modelu lze i napsat.",
+    )
+    if models_error:
+        st.caption(f"⚠️ Seznam modelů se nepodařilo načíst: {models_error}")
+
+    st.divider()
+    side_by_side = st.toggle(
+        "Notebook vedle nálezů",
+        value=True,
+        help="Zobrazí odevzdaný notebook v pravém sloupci vedle nálezů. Vypněte na menších obrazovkách – "
+        "notebook pak najdete v samostatné záložce.",
+    )
+
+    st.divider()
+    try:
+        skill = load_skill()
+    except OSError:
+        skill = ""
+        st.error("Soubor `skill.md` s pokyny nebyl nalezen.")
+    with st.expander("📜 Pokyny pro kontrolu (skill.md)"):
+        st.caption("Pokyny se posílají modelu jako systémová instrukce. Upravíte je v souboru `skill.md`.")
+        st.markdown(skill)
+
+    st.divider()
+    st.caption(
+        "**Postup:** 1) nahrajte notebooky · 2) spusťte kontrolu · 3) projděte nálezy a vypněte ty, "
+        "se kterými nesouhlasíte · 4) zkopírujte zpětnou vazbu do Canvasu."
+    )
+
+
+# --- Hlavní stránka ----------------------------------------------------------
+
+st.title("📝 Kontrola studentských notebooků")
+st.caption(
+    "Formální, metodická a strukturní kontrola Jupyter notebooků podle pokynů v `skill.md`. "
+    "Výsledek je připravený pro vložení do Canvasu; hodnocení zůstává na učiteli."
+)
+
+uploads = st.file_uploader(
+    "Nahrajte práce studentů",
+    type=["ipynb", "md"],
+    accept_multiple_files=True,
+    help="Můžete nahrát více souborů najednou. Podporované formáty: Jupyter Notebook (.ipynb) a Markdown (.md).",
+)
+
+if not uploads:
+    st.info("Začněte nahráním jednoho nebo více notebooků (.ipynb). Soubory můžete přetáhnout myší.", icon="⬆️")
+    st.stop()
+
+docs: dict[str, ParsedDocument] = {}
+raws: dict[str, bytes] = {}
+for up in uploads:
+    raw = up.getvalue()
+    fid = file_id(up.name, raw)
+    docs[fid], raws[fid] = parse_cached(up.name, raw), raw
+
+results: dict[str, ReviewResult | str] = st.session_state.results
+
+
+def status_of(fid: str) -> str:
+    doc, res = docs[fid], results.get(fid)
+    if doc.error:
+        return "⛔ Nelze načíst"
+    if res is None:
+        return "⏳ Čeká na kontrolu"
+    if isinstance(res, str):
+        return "❌ Chyba analýzy"
+    blocking = sum(f.zavaznost == "nepropustna_chyba" for f in res.review.nalezy)
+    return f"✅ Hotovo – {blocking} nepropustných chyb" if blocking else "✅ Hotovo – bez nepropustných chyb"
+
+
+# Přehled nahraných souborů
+st.dataframe(
+    [
+        {
+            "Soubor": d.name,
+            "Název (metadata)": d.title or ("— chybí —" if d.is_notebook else "n/a"),
+            "Autor (metadata)": ", ".join(d.authors) or ("— chybí —" if d.is_notebook else "n/a"),
+            "Buňky": d.n_markdown + d.n_code,
+            "Obrázky": len(d.images),
+            "Stav": status_of(fid),
+        }
+        for fid, d in docs.items()
+    ],
+    hide_index=True,
+    width="stretch",
+)
+
+pending = [fid for fid, d in docs.items() if not d.error and not isinstance(results.get(fid), ReviewResult)]
+c1, c2 = st.columns([1, 3], vertical_alignment="center")
+with c1:
+    run_clicked = st.button(
+        f"🚀 Zkontrolovat ({len(pending)})" if pending else "✔ Vše zkontrolováno",
+        type="primary",
+        disabled=not pending or not api_key or not skill,
+        width="stretch",
+    )
+with c2:
+    if not api_key:
+        st.warning("Pro spuštění kontroly zadejte v levém panelu Gemini API klíč.", icon="🔑")
+    elif pending:
+        st.caption(f"Model **{model}**. Kontrola jednoho notebooku trvá obvykle 20 s až 2 min.")
+
+
+def run_review(fids: list[str]) -> None:
+    with st.status(f"Kontroluji {len(fids)} soubor(ů)…", expanded=True) as status:
+        for n, fid in enumerate(fids, start=1):
+            doc = docs[fid]
+            status.update(label=f"Kontroluji {n}/{len(fids)}: {doc.name}")
+            st.write(f"⏳ {doc.name}")
+            try:
+                results[fid] = review_document(api_key, model, skill, doc)
+                reset_selection(fid)
+                st.write(f"✅ {doc.name} – hotovo za {results[fid].seconds:.0f} s")
+            except ReviewError as exc:
+                results[fid] = str(exc)
+                st.write(f"❌ {doc.name}: {exc}")
+            except Exception as exc:  # neočekávaná chyba – zobrazíme ji, ale nepřerušíme dávku
+                results[fid] = f"Neočekávaná chyba: {exc}"
+                st.write(f"❌ {doc.name}: {exc}")
+        failed = sum(isinstance(results.get(f), str) for f in fids)
+        status.update(
+            label="Kontrola dokončena" + (f" ({failed} s chybou)" if failed else ""),
+            state="error" if failed == len(fids) else "complete",
+            expanded=bool(failed),
+        )
+
+
+if run_clicked:
+    run_review(pending)
+    st.rerun()
+
+for d in docs.values():
+    if d.error:
+        st.error(f"**{d.name}:** {d.error}", icon="⛔")
+
+
+# --- Detail vybraného souboru -------------------------------------------------
+
+st.divider()
+valid = [fid for fid, d in docs.items() if not d.error]
+if not valid:
+    st.stop()
+
+if len(valid) > 1:
+    selected = st.selectbox(
+        "Zobrazit výsledek pro",
+        valid,
+        format_func=lambda f: f"{docs[f].name}  ·  {status_of(f)}",
+    )
+else:
+    selected = valid[0]
+
+
+def render_findings(fid: str, res: ReviewResult) -> None:
+    findings = res.review.nalezy
+    if not findings:
+        st.success("Model nenašel žádné nedostatky.", icon="🎉")
+        return
+    show = st.segmented_control(
+        "Filtr",
+        ["Vše", "Nepropustné chyby", "Doporučení"],
+        default="Vše",
+        key=f"filter_{fid}",
+        label_visibility="collapsed",
+    )
+    st.caption("Odškrtnutím vyřadíte nález z výsledné zpětné vazby (např. pokud s ním nesouhlasíte).")
+    for i, f in enumerate(findings):
+        blocking = f.zavaznost == "nepropustna_chyba"
+        if (show == "Nepropustné chyby" and not blocking) or (show == "Doporučení" and blocking):
+            continue
+        included = i not in excluded(fid)
+        with st.container(border=True):
+            head, toggle = st.columns([5, 1], vertical_alignment="center")
+            with head:
+                st.badge(
+                    SEVERITY_LABEL[f.zavaznost],
+                    icon=":material/block:" if blocking else ":material/lightbulb:",
+                    color="red" if blocking else "blue",
+                )
+                title = f"**{i + 1}. {f.nazev}**"
+                st.markdown(title if included else f"~~{title}~~")
+                st.caption(f"{AREAS.get(f.oblast, f.oblast)} · {f.misto}")
+            with toggle:
+                st.checkbox(
+                    "Zahrnout",
+                    value=included,
+                    key=f"inc_{fid}_{i}_{included}",
+                    on_change=toggle_finding,
+                    args=(fid, i),
+                )
+            if included:
+                st.markdown(labeled("Popis problému", f.popis))
+                st.markdown(labeled("Proč je to problematické", f.proc))
+                st.markdown(labeled("Doporučená oprava", f.oprava))
+
+
+def render_export(fid: str, res: ReviewResult) -> None:
+    included = [i not in excluded(fid) for i in range(len(res.review.nalezy))]
+    with_checklist = st.toggle("Přidat přehled kontrolních bodů", value=False, key=f"chk_{fid}")
+    md_text = review_to_markdown(res.review, included, include_checklist=with_checklist)
+    html_text = markdown_to_canvas_html(md_text)
+    stem = docs[fid].name.rsplit(".", 1)[0]
+
+    st.markdown(
+        f"Do zpětné vazby je zahrnuto **{sum(included)} z {len(included)}** nálezů. "
+        "Tlačítkem zkopírujete formátovaný text – v Canvasu jej vložte do editoru obsahu (Ctrl+V); "
+        "matematické vzorce Canvas vykreslí automaticky."
+    )
+    copy_button(html_text, md_text)
+    d1, d2, _ = st.columns([1, 1, 2])
+    d1.download_button("⬇️ Markdown (.md)", md_text, f"{stem}_zpetna_vazba.md", "text/markdown", width="stretch")
+    d2.download_button("⬇️ HTML (.html)", html_text, f"{stem}_zpetna_vazba.html", "text/html", width="stretch")
+
+    view = st.segmented_control(
+        "Zobrazení", ["Náhled", "Markdown", "HTML pro Canvas"], default="Náhled", key=f"view_{fid}"
+    )
+    with st.container(border=True, height=600):
+        if view == "Markdown":
+            st.code(md_text, language="markdown", wrap_lines=True)
+        elif view == "HTML pro Canvas":
+            st.caption("Alternativa: v editoru Canvasu přepněte do režimu HTML (ikona </>) a vložte tento kód.")
+            st.code(html_text, language="html", wrap_lines=True)
         else:
-            with st.spinner("⏳ AI Mentor podrobně studuje dokument a připravuje hodnocení..."):
-                try:
-                    # Inicializace Google GenAI klienta
-                    client = genai.Client(api_key=api_key_input)
-                    
-                    # Definice strukturovaného schématu odpovědi pro přehledné zobrazení v UI
-                    response_schema = {
-                        "type": "OBJECT",
-                        "properties": {
-                            "celkove_hodnoceni": {"type": "STRING"},
-                            "skore": {"type": "INTEGER"},
-                            "silne_stranky": {"type": "ARRAY", "items": {"type": "STRING"}},
-                            "oblasti_ke_zlepseni": {
-                                "type": "ARRAY",
-                                "items": {
-                                    "type": "OBJECT",
-                                    "properties": {
-                                        "kontext_textu": {"type": "STRING"},
-                                        "vysvetleni_chyby": {"type": "STRING"},
-                                        "navrh_opravy": {"type": "STRING"}
-                                    },
-                                    "required": ["kontext_textu", "vysvetleni_chyby", "navrh_opravy"]
-                                }
-                            },
-                            "technicka_a_stylisticka_recenze": {"type": "STRING"}
-                        },
-                        "required": ["celkove_hodnoceni", "skore", "silne_stranky", "oblasti_ke_zlepseni", "technicka_a_stylisticka_recenze"]
-                    }
-                    
-                    # Systémové instrukce pro mentora
-                    system_instruction = prompt
-                    
-                    # Volání Gemini API
-                    config = types.GenerateContentConfig(
-                        system_instruction=system_instruction,
-                        response_mime_type="application/json",
-                        response_schema=response_schema,
-                        temperature=0.2, # Nižší kreativita pro přesnější hodnocení
+            st.markdown(md_text)
+
+
+def cell_marks(fid: str, res: ReviewResult | None) -> dict[int, list[tuple[int, bool]]]:
+    """Buňka → seznam (číslo nálezu, je nepropustná chyba) pro zahrnuté nálezy."""
+    marks: dict[int, list[tuple[int, bool]]] = {}
+    if isinstance(res, ReviewResult):
+        for i, f in enumerate(res.review.nalezy):
+            if i not in excluded(fid):
+                for cell in referenced_cells(f.misto):
+                    marks.setdefault(cell, []).append((i + 1, f.zavaznost == "nepropustna_chyba"))
+    return marks
+
+
+def render_output(out: CellOutput) -> None:
+    if out.kind == "text":
+        st.code(out.content, language=None, wrap_lines=True)
+    elif out.kind == "stderr":
+        st.caption("stderr")
+        st.code(out.content, language=None, wrap_lines=True)
+    elif out.kind == "error":
+        st.error(out.content, icon=":material/error:")
+        with st.expander("Traceback"):
+            st.code((out.data or b"").decode(), language=None)
+    elif out.kind == "image" and out.data:
+        st.image(out.data)
+    elif out.kind == "svg":
+        st.image(out.content)
+    elif out.kind == "html":
+        st.html(out.content)  # Streamlit HTML sanitizuje, skripty se nespouštějí
+    elif out.kind in ("markdown", "latex"):
+        st.markdown(out.content)
+    elif out.kind == "note":
+        st.caption(out.content)
+
+
+_DISPLAY_MATH = re.compile(r"\$\$(.+?)\$\$", re.S)
+
+
+def jupyter_markdown(text: str) -> str:
+    """Streamlit vykreslí $$…$$ jako samostatný vzorec, jen když ohraničení stojí na vlastních řádcích."""
+    return _DISPLAY_MATH.sub(lambda m: f"\n\n$$\n{m.group(1).strip()}\n$$\n\n", text)
+
+
+def render_submitted(doc: ParsedDocument, marks: dict[int, list[tuple[int, bool]]]) -> None:
+    """Vykreslí odevzdaný notebook tak, jak jej vidí student (Markdown, kód, výstupy)."""
+    if doc.is_notebook:
+        st.markdown(
+            f"**Metadata** – název: {doc.title or ':red[chybí]'} · autor: {', '.join(doc.authors) or ':red[chybí]'}"
+        )
+    for cell in doc.cells:
+        if doc.is_notebook:
+            with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+                label = {"markdown": "Markdown", "code": "Kód", "raw": "Raw"}[cell.kind]
+                if cell.kind == "code":
+                    label += f" [{cell.execution_count}]" if cell.execution_count else " – nespuštěno"
+                st.caption(f"**Buňka {cell.number}** · {label}", width="content")
+                for n, blocking in marks.get(cell.number, []):
+                    st.badge(
+                        f"{'Chyba' if blocking else 'Doporučení'} {n}",
+                        icon=":material/block:" if blocking else ":material/lightbulb:",
+                        color="red" if blocking else "blue",
+                        width="content",
                     )
-                    
-                    response = client.models.generate_content(
-                        model=model_choice,
-                        contents=f"Zde je studentská práce k vyhodnocení:\n\n{markdown_content}",
-                        config=config
-                    )
-                    
-                    # Parsování výsledku
-                    vysledek = json.loads(response.text)
-                    
-                    st.success("✅ Analýza byla úspěšně dokončena!")
-                    st.markdown("---")
-                    
-                    # 1. HLAVNÍ METRIKY A SHRNUTÍ
-                    col1, col2 = st.columns([1, 4])
-                    with col1:
-                        skore = vysledek.get("skore", 0)
-                        if skore >= 80:
-                            st.metric(label="Celkové hodnocení", value=f"{skore} / 100", delta="Výborně")
-                        elif skore >= 50:
-                            st.metric(label="Celkové hodnocení", value=f"{skore} / 100", delta="Průměr", delta_color="off")
-                        else:
-                            st.metric(label="Celkové hodnocení", value=f"{skore} / 100", delta="Vyžaduje opravu", delta_color="inverse")
-                    
-                    with col2:
-                        st.markdown("### 📋 Shrnutí mentora")
-                        st.write(vysledek.get("celkove_hodnoceni", ""))
-                        
-                    st.markdown("---")
-                    
-                    # 2. DETAILNÍ VÝSLEDKY POMOCÍ TABS
-                    tab1, tab2, tab3 = st.tabs(["🌟 Silné stránky", "🛠️ Adresné oblasti ke zlepšení", "💻 Technická & Stylistická recenze"])
-                    
-                    with tab1:
-                        st.markdown("### Co se v práci povedlo:")
-                        silne_stranky = vysledek.get("silne_stranky", [])
-                        if silne_stranky:
-                            for bod in silne_stranky:
-                                st.markdown(f"• {bod}")
-                        else:
-                            st.write("*Žádné specifické silné stránky nebyly vyzdvihnuty.*")
-                            
-                    with tab2:
-                        st.markdown("### Konkrétní nedostatky provázané s textem:")
-                        st.caption("Níže naleznete přesné pasáže z vaší práce, které vyžadují úpravu, spolu s vysvětlením a doporučeným řešením.")
-                        
-                        oblasti = vysledek.get("oblasti_ke_zlepseni", [])
-                        if oblasti:
-                            for idx, oblast in enumerate(oblasti):
-                                with st.container(border=True):
-                                    st.markdown(f"**Chyba č. {idx + 1}**")
-                                    # Ukázka problematického textu
-                                    st.markdown(f"🔍 **Původní pasáž v dokumentu:**")
-                                    st.info(f'"{oblast.get("kontext_textu", "")}"')
-                                    
-                                    # Problém a řešení
-                                    col_a, col_b = st.columns(2)
-                                    with col_a:
-                                        st.markdown("⚠️ **V čem je problém:**")
-                                        st.write(oblast.get("vysvĕtleni_chyby", oblast.get("vysvetleni_chyby", "")))
-                                    with col_b:
-                                        st.markdown("💡 **Doporučený návrh opravy:**")
-                                        st.write(oblast.get("navrh_opravy", ""))
-                        else:
-                            st.success("🎉 Skvělá práce! AI mentor nenašel žádné zásadní oblasti ke zlepšení.")
-                            
-                    with tab3:
-                        st.markdown("### Hloubková technická a stylistická recenze")
-                        st.write(vysledek.get("technicka_a_stylisticka_recenze", ""))
-                        
-                except Exception as e:
-                    st.error(f"🔴 Došlo k chybě při komunikaci s Gemini API nebo zpracování odpovědi. Detaily: {str(e)}")
-                    st.info("Ujistěte se, že máte správně nastavený API klíč a že balíček `google-genai` je správně nainstalován.")
+        if cell.kind == "markdown":
+            if cell.source.strip():
+                st.markdown(jupyter_markdown(cell.source))
+            for img in cell.attachments:
+                st.image(img)
+        elif cell.kind == "code":
+            st.code(cell.source, language=doc.language, wrap_lines=True)
+            for out in cell.outputs:
+                render_output(out)
+        else:
+            st.code(cell.source, language=None, wrap_lines=True)
+    if not doc.cells:
+        st.caption("Notebook neobsahuje žádné buňky.")
+
+
+def render_model_input(doc: ParsedDocument) -> None:
+    st.caption("Takto aplikace předává notebook modelu: text s očíslovanými buňkami a přiložené obrázky.")
+    with st.container(border=True, height=600):
+        st.code(doc.text, language="markdown", wrap_lines=True)
+    if doc.images:
+        st.markdown(f"**Přiložené obrázky ({len(doc.images)})**")
+        cols = st.columns(3)
+        for n, img in enumerate(doc.images):
+            cols[n % 3].image(img.data, caption=img.label)
+
+
+def pdf_controls(fid: str, doc: ParsedDocument) -> None:
+    """Tlačítko „Vytvořit PDF“, po převodu nahrazené tlačítkem pro stažení."""
+    if not doc.is_notebook:
+        return
+    key = f"pdf_{fid}"
+    if key in st.session_state:
+        st.download_button(
+            "Stáhnout PDF",
+            st.session_state[key],
+            f"{doc.name.rsplit('.', 1)[0]}.pdf",
+            "application/pdf",
+            icon=":material/download:",
+            key=f"dl_{fid}",
+        )
+    elif st.button(
+        "Vytvořit PDF",
+        icon=":material/picture_as_pdf:",
+        key=f"mkpdf_{fid}",
+        help="Převede odevzdaný notebook do PDF tak, jak vypadá v Jupyteru (včetně vzorců a grafů).",
+    ):
+        with st.spinner("Převádím notebook do PDF…"):
+            try:
+                st.session_state[key] = pdf_cached(raws[fid], doc.title)
+            except PdfError as exc:
+                st.error(str(exc), icon="📄")
+                return
+        st.rerun(scope="fragment")
+
+
+def submitted_panel(fid: str, doc: ParsedDocument, marks: dict[int, list[tuple[int, bool]]], height: int = 900) -> None:
+    pdf_controls(fid, doc)
+    for w in doc.warnings:
+        st.warning(w, icon="⚠️")
+    with st.container(border=True, height=height):
+        render_submitted(doc, marks)
+
+
+@st.fragment
+def render_detail(fid: str) -> None:
+    doc, res = docs[fid], results.get(fid)
+
+    st.subheader(doc.name)
+
+    if not isinstance(res, ReviewResult):
+        if res is None:
+            st.info("Soubor zatím nebyl zkontrolován. Spusťte kontrolu tlačítkem výše.", icon="⏳")
+        else:
+            st.error(res, icon="❌")
+            if st.button("🔁 Zkusit znovu", key=f"retry_{fid}", disabled=not api_key):
+                run_review([fid])
+                st.rerun()
+        t1, t2 = st.tabs(["📓 Odevzdaný notebook", "🤖 Vstup pro model"])
+        with t1:
+            submitted_panel(fid, doc, {})
+        with t2:
+            render_model_input(doc)
+        return
+
+    review = res.review
+    blocking = sum(f.zavaznost == "nepropustna_chyba" for f in review.nalezy)
+    recommendations = len(review.nalezy) - blocking
+    ok_points = sum(cp.stav == "splneno" for cp in review.kontrolni_body)
+    marks = cell_marks(fid, res)
+
+    if side_by_side:
+        left, right = st.columns([1, 1], gap="medium")
+    else:
+        left, right = st.container(), None
+
+    with left:
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Nepropustné chyby", blocking, border=True)
+        m2.metric("Doporučení", recommendations, border=True)
+        m3.metric("Kontrolní body", f"{ok_points} / {len(CHECKPOINTS)}", border=True, help="Počet splněných bodů")
+
+        tokens = (
+            f" · {res.prompt_tokens:,} + {res.output_tokens:,} tokenů".replace(",", " ") if res.prompt_tokens else ""
+        )
+        info, again = st.columns([3, 2], vertical_alignment="center")
+        info.caption(f"Model {res.model} · {res.seconds:.0f} s{tokens}")
+        if again.button(
+            "🔁 Zkontrolovat znovu",
+            key=f"again_{fid}",
+            disabled=not api_key,
+            width="stretch",
+            help=f"Spustí novou kontrolu modelem {model}.",
+        ):
+            run_review([fid])
+            st.rerun()
+
+        labels = ["🔎 Nálezy", "✅ Kontrolní body", "📤 Pro Canvas"]
+        if not side_by_side:
+            labels.append("📓 Odevzdaný notebook")
+        labels.append("🤖 Vstup pro model")
+        tabs = dict(zip(labels, st.tabs(labels), strict=True))
+        with tabs["🔎 Nálezy"]:
+            render_findings(fid, res)
+        with tabs["✅ Kontrolní body"]:
+            by_key = {cp.bod: cp for cp in review.kontrolni_body}
+            for key, label in CHECKPOINTS.items():
+                cp = by_key.get(key)
+                with st.container(border=True):
+                    if cp:
+                        st.markdown(f"{STATUS_ICON[cp.stav]} **{label}** — {STATUS_TEXT[cp.stav]}")
+                        st.caption(cp.komentar)
+                    else:
+                        st.markdown(f"❔ **{label}** — model bod nevyhodnotil")
+        with tabs["📤 Pro Canvas"]:
+            render_export(fid, res)
+        if "📓 Odevzdaný notebook" in tabs:
+            with tabs["📓 Odevzdaný notebook"]:
+                submitted_panel(fid, doc, marks)
+        with tabs["🤖 Vstup pro model"]:
+            render_model_input(doc)
+
+    if right is not None:
+        with right:
+            st.markdown("**📓 Odevzdaný notebook**")
+            st.caption("Štítky u buněk ukazují čísla nálezů, které se k buňce vztahují.")
+            submitted_panel(fid, doc, marks, height=1000)
+
+
+render_detail(selected)

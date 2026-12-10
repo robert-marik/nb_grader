@@ -1,0 +1,46 @@
+[project]
+name = "nb-grader"
+version = "2.0.0"
+description = "Kontrola studentských Jupyter notebooků pomocí Gemini (Streamlit)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "streamlit>=1.68.0",
+    "google-genai>=3.9.0",
+    "markdown>=3.11",
+    "pydantic>=2.14",
+    "nbconvert[webpdf]>=7",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2",
+    "ruff>=0.17",
+]
+vzory = [
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "scipy>=1.18.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# studentské práce a vzorové notebooky nekontrolujeme
+extend-exclude = ["ukazky", "vzory", "vzory_chybne"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# dlouhé české texty promptu a hlášek nelámeme
+"grader/review.py" = ["E501"]
+"scripts/vytvor_vzory.py" = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
