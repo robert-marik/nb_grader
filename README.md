@@ -29,7 +29,8 @@ Klíč lze zadat i přímo v aplikaci v levém panelu. Přehled všech příkaz�
 
 ## Jak aplikace funguje
 
-1. Nahrajete jeden nebo více souborů `.ipynb` (případně `.md`).
+1. Nahrajete jeden nebo více souborů `.ipynb` (případně `.md`), nebo vyberete některý ze vzorových notebooků
+   (správně zpracované i se záměrnými chybami; u chybných aplikace zobrazí klíč chyb pro porovnání).
 2. Aplikace převede notebook na text s očíslovanými buňkami, přečte metadata (`title`, `authors`)
    a přiloží obrázky z výstupů, aby model mohl zkontrolovat i grafy.
 3. Model vrátí strukturovaný výsledek: stav pěti kontrolních bodů a seznam nálezů
@@ -46,6 +47,7 @@ Klíč lze zadat i přímo v aplikaci v levém panelu. Přehled všech příkaz�
 - `grader/notebook.py` – převod notebooku na text a obrázky
 - `grader/review.py` – volání Gemini a schéma odpovědi
 - `grader/export.py` – sestavení zpětné vazby (Markdown, HTML pro Canvas)
+- `grader/samples.py` – vzorové notebooky dostupné v aplikaci
 - `grader/pdf.py` – export notebooku do PDF (nbconvert + Chromium přes Playwright)
 - `vzory/` – vzorové notebooky splňující všechny body ze `skill.md`; generuje je `scripts/vytvor_vzory.py`
 - `vzory_chybne/` – tytéž notebooky se záměrnými chybami pro testování aplikace; seznam chyb je v `_KLIC_CHYB.md`

@@ -182,3 +182,18 @@ def test_metadata_fix_in_canvas_html():
     html = markdown_to_canvas_html(md)
     assert '<pre><code class="language-json">{\n  &quot;title&quot;: &quot;Název práce&quot;,' in html
     assert "```" not in html
+
+
+def test_samples_are_available():
+    from grader.samples import list_samples
+
+    samples = list_samples()
+    ok = [s for s in samples if s.kind == "ok"]
+    bad = [s for s in samples if s.kind == "chybne"]
+    assert len(ok) == 5 and len(bad) == 6
+    assert all(not s.errors for s in ok)
+    assert all(s.errors for s in bad)
+    all_errors = next(s for s in bad if "vsechny" in s.name)
+    assert len(all_errors.errors) == 6 and all_errors.errors_text == "6 chyb"
+    assert ok[0].label.startswith("1. Logistický růst populace")
+    assert all(parse_document(s.name, s.read()).error is None for s in samples)

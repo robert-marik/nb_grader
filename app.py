@@ -23,6 +23,7 @@ from grader.review import (
     referenced_cells,
     review_document,
 )
+from grader.samples import Sample, list_samples
 
 st.set_page_config(page_title="Kontrola notebooků", page_icon="📝", layout="wide")
 
@@ -196,16 +197,54 @@ uploads = st.file_uploader(
     help="Můžete nahrát více souborů najednou. Podporované formáty: Jupyter Notebook (.ipynb) a Markdown (.md).",
 )
 
-if not uploads:
-    st.info("Začněte nahráním jednoho nebo více notebooků (.ipynb). Soubory můžete přetáhnout myší.", icon="⬆️")
+# Vzorové notebooky dodávané s aplikací
+samples = {s.name: s for s in list_samples()}
+chosen: list[Sample] = []
+if samples:
+    with st.expander("📚 Vzorové notebooky – vyzkoušejte kontrolu bez nahrávání", expanded=not uploads):
+        st.caption(
+            "Správně zpracované vzory splňují všechny body pokynů. Vzory s chybami obsahují záměrně vložené chyby; "
+            "jejich seznam (klíč) uvidíte u výsledku a můžete jej porovnat s tím, co našel model. "
+            "Vybrané vzory se přidají ke kontrolovaným souborům."
+        )
+        for kind, label in (("ok", "Správně zpracované"), ("chybne", "Se záměrnými chybami")):
+            names = [n for n, smp in samples.items() if smp.kind == kind]
+            if names:
+                picked = st.pills(
+                    label,
+                    names,
+                    selection_mode="multi",
+                    format_func=lambda n: samples[n].label,
+                    key=f"samples_{kind}",
+                )
+                chosen += [samples[n] for n in picked]
+
+if not uploads and not chosen:
+    st.info(
+        "Začněte nahráním jednoho nebo více notebooků (.ipynb) – soubory můžete přetáhnout myší – "
+        "nebo vyberte některý ze vzorových notebooků výše.",
+        icon="⬆️",
+    )
     st.stop()
 
 docs: dict[str, ParsedDocument] = {}
 raws: dict[str, bytes] = {}
-for up in uploads:
-    raw = up.getvalue()
-    fid = file_id(up.name, raw)
-    docs[fid], raws[fid] = parse_cached(up.name, raw), raw
+sample_of: dict[str, Sample] = {}  # file_id → vzor (jen u vzorových notebooků)
+for name, raw, sample in [(up.name, up.getvalue(), None) for up in uploads or []] + [
+    (smp.name, smp.read(), smp) for smp in chosen
+]:
+    fid = file_id(name, raw)
+    docs[fid], raws[fid] = parse_cached(name, raw), raw
+    if sample:
+        sample_of[fid] = sample
+
+
+def origin_of(fid: str) -> str:
+    sample = sample_of.get(fid)
+    if sample is None:
+        return "nahraný soubor"
+    return "vzor bez chyb" if sample.kind == "ok" else "vzor s chybami"
+
 
 results: dict[str, ReviewResult | str] = st.session_state.results
 
@@ -227,6 +266,7 @@ st.dataframe(
     [
         {
             "Soubor": d.name,
+            "Původ": origin_of(fid),
             "Název (metadata)": d.title or ("— chybí —" if d.is_notebook else "n/a"),
             "Autor (metadata)": ", ".join(d.authors) or ("— chybí —" if d.is_notebook else "n/a"),
             "Buňky": d.n_markdown + d.n_code,
@@ -465,10 +505,24 @@ def render_model_input(doc: ParsedDocument) -> None:
             cols[n % 3].image(img.data, caption=img.label)
 
 
-def pdf_controls(fid: str, doc: ParsedDocument) -> None:
-    """Tlačítko „Vytvořit PDF“, po převodu nahrazené tlačítkem pro stažení."""
+def file_controls(fid: str, doc: ParsedDocument) -> None:
+    """Stažení vzorového notebooku a tlačítko „Vytvořit PDF“ (po převodu nahrazené stažením PDF)."""
     if not doc.is_notebook:
         return
+    with st.container(horizontal=True):
+        if fid in sample_of:
+            st.download_button(
+                "Stáhnout notebook",
+                raws[fid],
+                doc.name,
+                "application/x-ipynb+json",
+                icon=":material/download:",
+                key=f"dlnb_{fid}",
+            )
+        pdf_button(fid, doc)
+
+
+def pdf_button(fid: str, doc: ParsedDocument) -> None:
     key = f"pdf_{fid}"
     if key in st.session_state:
         st.download_button(
@@ -495,7 +549,7 @@ def pdf_controls(fid: str, doc: ParsedDocument) -> None:
 
 
 def submitted_panel(fid: str, doc: ParsedDocument, marks: dict[int, list[tuple[int, bool]]], height: int = 900) -> None:
-    pdf_controls(fid, doc)
+    file_controls(fid, doc)
     for w in doc.warnings:
         st.warning(w, icon="⚠️")
     with st.container(border=True, height=height):
@@ -507,6 +561,17 @@ def render_detail(fid: str) -> None:
     doc, res = docs[fid], results.get(fid)
 
     st.subheader(doc.name)
+    sample = sample_of.get(fid)
+    if sample and sample.kind == "ok":
+        st.success(
+            "Vzorový notebook bez chyb – splňuje všechny body pokynů. Kontrola by v něm neměla najít "
+            "žádnou nepropustnou chybu.",
+            icon="📚",
+        )
+    elif sample:
+        with st.expander(f"🔑 Klíč chyb – vzor obsahuje záměrně vložené chyby ({sample.errors_text})"):
+            st.caption("Porovnejte se zjištěními modelu. Studentům klíč neposkytujte.")
+            st.markdown("\n".join(f"- {e}" for e in sample.errors))
 
     if not isinstance(res, ReviewResult):
         if res is None:
