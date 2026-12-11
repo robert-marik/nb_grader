@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nbcheck"
-version = "0.9.0"
+version = "0.10.0"
 description = "Kontrola notebooku skriptem od admina (menu Kontrola v JupyterLabu)"
 requires-python = ">=3.11"
 dependencies = ["jupyter_server>=2"]

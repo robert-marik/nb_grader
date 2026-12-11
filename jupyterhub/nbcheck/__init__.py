@@ -14,6 +14,9 @@ it (file "old" renamed to "name"); a gist that no longer exists (404) is created
 
 GET /nbcheck/seznam -> {"povoleno": bool}: may this user's shares be in the public list of the tljh service verejne.py
 (the admin adds the user to the unix group verejne); sharing by link works for everyone.
+
+/nbcheck/odevzdani/<route> forwards GET/POST to the tljh service odevzdani.py (submitting notebooks to teachers)
+with this server's hub token, which tells the service who the user is.
 """
 
 import asyncio
@@ -39,6 +42,7 @@ class NbCheck(Configurable):
         help="Command run on 'Zkontrolovat notebook'.",
     ).tag(config=True)
     timeout = Int(300, help="Seconds before the command is killed.").tag(config=True)
+    odevzdani_url = Unicode("http://127.0.0.1:10102", help="The tljh service odevzdani.py.").tag(config=True)
 
 
 async def run(command, timeout, stdin, env):
@@ -176,6 +180,31 @@ class SeznamHandler(APIHandler):
         self.finish({"povoleno": approved()})
 
 
+class OdevzdaniHandler(APIHandler):
+    async def _forward(self, route, body=None):
+        url = NbCheck(config=self.config).odevzdani_url.rstrip("/") + "/" + route
+        try:
+            res = await AsyncHTTPClient().fetch(
+                url + (f"?{self.request.query}" if self.request.query else ""), method="GET" if body is None else "POST",
+                body=body, raise_error=False, request_timeout=120,
+                headers={"Authorization": f"token {os.environ.get('JUPYTERHUB_API_TOKEN', '')}"})
+        except (OSError, HTTPClientError) as exc:
+            self.log.warning("odevzdani: %s", exc)
+            self.set_status(503)
+            return self.finish({"chyba": "Služba odevzdávání neběží. Zkuste to za chvíli, případně napište správci."})
+        self.set_status(res.code)
+        self.set_header("Content-Type", "application/json; charset=utf-8")
+        self.finish(res.body or b"{}")
+
+    @web.authenticated
+    async def get(self, route):
+        await self._forward(route)
+
+    @web.authenticated
+    async def post(self, route):
+        await self._forward(route, self.request.body)
+
+
 def _jupyter_labextension_paths():
     return [{"src": "labextension", "dest": "nbcheck"}]
 
@@ -187,7 +216,8 @@ def _jupyter_server_extension_points():
 def _load_jupyter_server_extension(app):
     route = url_path_join(app.web_app.settings["base_url"], "nbcheck")
     app.web_app.add_handlers(".*$", [(route, CheckHandler), (url_path_join(route, "gist"), GistHandler),
-                                    (url_path_join(route, "seznam"), SeznamHandler)])
+                                    (url_path_join(route, "seznam"), SeznamHandler),
+                                    (url_path_join(route, "odevzdani", "([a-z]+)"), OdevzdaniHandler)])
 
 
 if __name__ == "__main__":

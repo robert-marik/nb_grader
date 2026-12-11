@@ -13,6 +13,8 @@ import { INotebookTracker, NotebookPanel } from '@jupyterlab/notebook';
 import { IRenderMimeRegistry } from '@jupyterlab/rendermime';
 import { ServerConnection } from '@jupyterlab/services';
 import { Widget } from '@lumino/widgets';
+import { odevzdani } from './odevzdani';
+import { button, el } from './ui';
 
 const CMD = 'nbcheck:check'; // args {slot?: number}: slot = index into the model list, none = default model
 const RELOAD = 'nbcheck:reload-models';
@@ -439,25 +441,6 @@ const plugin: JupyterFrontEndPlugin<void> = {
         const widget = new MainAreaWidget({ content });
         widget.title.label = 'Moje sdílené notebooky';
         widget.title.closable = true;
-        const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', css = '') => {
-          const e = document.createElement(tag);
-          e.textContent = text;
-          e.style.cssText = css;
-          return e;
-        };
-        const button = (label: string, onclick: () => unknown, warn = false) => {
-          const b = el('button', label);
-          b.className = `jp-Button jp-mod-styled ${warn ? 'jp-mod-warn' : 'jp-mod-reject'}`;
-          b.style.margin = '2px';
-          b.onclick = async () => {
-            try {
-              await onclick();
-            } catch (err) {
-              await showErrorMessage('Chyba', String(err));
-            }
-          };
-          return b;
-        };
         const load = async () => {
           content.node.replaceChildren(el('p', 'Načítám…'));
           const [dirs, ok] = await Promise.all([exists('sdilene'), approved()]);
@@ -678,6 +661,8 @@ const plugin: JupyterFrontEndPlugin<void> = {
     for (const command of ['nbcheck:metadata', 'nbcheck:share', 'nbcheck:unshare', 'nbcheck:shares', 'nbcheck:gist', 'nbcheck:gist-token']) {
       palette?.addItem({ command, category: 'MENDELU' });
     }
+
+    odevzdani(app, tracker, palette);
 
     // lab?nbopen=<hub root>services/verejne/raw/X.ipynb (button on a public notebook, see tljh verejne.py):
     // copy the notebook into the user's current folder and open it. Only that service, same origin.

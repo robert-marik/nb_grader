@@ -22,7 +22,7 @@ Ověřeno s TLJH 2.0.0, JupyterLab 4.6.6, google-genai 3.6.1.
 
 ```bash
 sudo git clone https://github.com/robert-marik/nb_grader /opt/nb_grader
-sudo /opt/tljh/user/bin/pip install nbcheck-0.9.0-py3-none-any.whl markdown
+sudo /opt/tljh/user/bin/pip install nbcheck-0.10.0-py3-none-any.whl markdown
 ```
 
 Wheel je příloha [GitHub release](https://github.com/robert-marik/nb_grader/releases), nebo ho sestavte
@@ -51,6 +51,18 @@ při startu serveru). Sdílet odkazem může každý, do seznamu zveřejněných
 - `lab?nbopen=<hub>/services/verejne/raw/X.ipynb` zkopíruje notebook do aktuální složky a otevře ho.
   Na tuto adresu vede tlačítko „Otevřít v mém Jupyteru“ na zveřejněné stránce.
   Jiné adresy rozšíření ignoruje. Bez služby se položky v menu ukážou, ale nefungují.
+
+## Odevzdávání notebooků učitelům (služba `odevzdani` na TLJH)
+
+Server část přeposílá `/nbcheck/odevzdani/<cesta>` službě `odevzdani.py` (konfigurace TLJH, NAVOD.md oddíl 9;
+adresa `c.NbCheck.odevzdani_url`, výchozí `http://127.0.0.1:10102`) s tokenem serveru uživatele, podle kterého služba
+pozná, kdo volá. Třídy (učitelé, studenti, úkoly), archiv verzí a e-maily řeší služba.
+- **MENDELU → Odevzdat…**: odevzdá otevřený notebook (výběr třídy a úkolu, poznámka).
+- **MENDELU → Odevzdání**: přehled (student: moje úkoly, učitel: studenti × úkoly), verze s komentáři, Otevřít
+  (kopie do `~/odevzdani/…`), Porovnat s předchozí (nbdime, `pip install nbdime`), Otevřít k hodnocení, Uznat bez komentářů.
+- **MENDELU → Vložit komentář učitele**: markdown buňka `> 💬 **jméno:** …` pod aktivní buňku.
+- **MENDELU → Vrátit k přepracování…** / **Uznat jako splněné…**: na verzi otevřené k hodnocení (metadata
+  `odevzdani: {trida, ukol, student, n}`), s celkovým komentářem.
 
 ## Zveřejnění jako GitHub gist
 
@@ -111,7 +123,7 @@ Stačí kdekoli s node ≥ 20:
 ```bash
 cd jupyterhub
 python3 -m venv /tmp/nbb && . /tmp/nbb/bin/activate && pip install jupyterlab==4.6.6 build
-jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.9.0-py3-none-any.whl
+jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.10.0-py3-none-any.whl
 ```
 
 ## Soubory
