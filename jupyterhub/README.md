@@ -22,7 +22,7 @@ Ověřeno s TLJH 2.0.0, JupyterLab 4.6.6, google-genai 3.6.1.
 
 ```bash
 sudo git clone https://github.com/robert-marik/nb_grader /opt/nb_grader
-sudo /opt/tljh/user/bin/pip install nbcheck-0.6.0-py3-none-any.whl markdown
+sudo /opt/tljh/user/bin/pip install nbcheck-0.7.0-py3-none-any.whl markdown
 ```
 
 Wheel je příloha [GitHub release](https://github.com/robert-marik/nb_grader/releases), nebo ho sestavte
@@ -35,19 +35,20 @@ Kontrola: `/opt/tljh/user/bin/jupyter server extension list` a `jupyter labexten
 skript se spouští při každé kontrole znovu. Nový wheel je potřeba jen při změně v `jupyterhub/src`,
 `schema` nebo `nbcheck/`. Po jeho instalaci stačí studentům obnovit stránku (Ctrl+Shift+R).
 
-## Zveřejněné notebooky (služba `verejne` na TLJH)
+## Sdílení notebooků (služba `verejne` na TLJH)
 
-Rozšíření podporuje službu hubu `/services/verejne/` (`verejne.py` v konfiguraci TLJH). Ta zveřejňuje notebooky
-ze `/srv/verejne`.
+Rozšíření podporuje službu hubu `/services/verejne/` (`verejne.py` v konfiguraci TLJH, návod v jejím NAVOD.md,
+oddíl 8). Sdílené kopie jsou v `~/sdilene/<název>-<32 hex>/` (symlink do `/srv/verejne/sdilene/<jmeno>`, zakládá admin).
+- **MENDELU → Sdílet…**: dialog (zařazení do seznamu zveřejněných, název, autoři, klíčová slova), pak uloží kopii
+  notebooku a ukáže odkaz. Znovu = aktualizace téže kopie, odkaz se nemění (cesta v metadatech `verejne.cesta`).
+- **MENDELU → Moje sdílené notebooky**: přehled sdílení (odkaz, do seznamu / jen odkazem, upravit, zrušit).
+- **MENDELU → Zrušit sdílení**: smaže kopii otevřeného notebooku.
+- **MENDELU → Vlastnosti notebooku…**: totéž jako dialog sdílení, jen uloží metadata (`title`, `authors: [{name}]`,
+  `keywords: [str]`, `verejne: {cesta, seznam}`).
 - **MENDELU → Zveřejněné notebooky** otevře jejich seznam v nové záložce.
-- **MENDELU → Vlastnosti notebooku…** vyplní název, autory a klíčová slova do metadat notebooku
-  (`title`, `authors: [{name}]`, `keywords: [str]`), bez ruční úpravy JSONu. Služba je ukazuje na stránce a v seznamu.
-- **MENDELU → Sdílet odkazem…** ukáže odkaz na notebook ve `~/verejne` nebo `~/odkazem/<kód>/`. Jiný notebook
-  nejdřív zkopíruje do nové `~/odkazem/<32 hex>/` (sdílení jen odkazem, mimo seznam; složky zakládá správce,
-  viz NAVOD.md v konfiguraci TLJH, oddíl 8).
 - `lab?nbopen=<hub>/services/verejne/raw/X.ipynb` zkopíruje notebook do aktuální složky a otevře ho.
   Na tuto adresu vede tlačítko „Otevřít v mém Jupyteru“ na zveřejněné stránce.
-  Jiné adresy rozšíření ignoruje. Bez služby se položka v menu ukáže, ale seznam vrátí 404.
+  Jiné adresy rozšíření ignoruje. Bez služby se položky v menu ukážou, ale nefungují.
 
 ## Kde se příkaz zobrazuje
 
@@ -96,7 +97,7 @@ Stačí kdekoli s node ≥ 20:
 ```bash
 cd jupyterhub
 python3 -m venv /tmp/nbb && . /tmp/nbb/bin/activate && pip install jupyterlab==4.6.6 build
-jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.6.0-py3-none-any.whl
+jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.7.0-py3-none-any.whl
 ```
 
 ## Soubory

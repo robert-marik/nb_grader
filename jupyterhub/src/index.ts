@@ -9,7 +9,7 @@ import {
   showErrorMessage
 } from '@jupyterlab/apputils';
 import { PageConfig, URLExt } from '@jupyterlab/coreutils';
-import { INotebookTracker } from '@jupyterlab/notebook';
+import { INotebookTracker, NotebookPanel } from '@jupyterlab/notebook';
 import { IRenderMimeRegistry } from '@jupyterlab/rendermime';
 import { ServerConnection } from '@jupyterlab/services';
 import { Widget } from '@lumino/widgets';
@@ -27,8 +27,10 @@ async function request(init: RequestInit): Promise<{ ok: boolean; text: string }
   return { ok: res.ok, text: await res.text() };
 }
 
-// Notebook metadata shown by the tljh service verejne.py: title, authors [{name}], keywords [str].
-type Meta = { title: string; authors: string; keywords: string }; // authors, keywords: comma separated
+// Notebook metadata shown by the tljh service verejne.py: title, authors [{name}], keywords [str],
+// verejne {cesta: "sdilene/<name>-<32 hex>/X.ipynb" (the shared copy), seznam: bool (in the public list)}.
+type Meta = { title: string; authors: string; keywords: string; seznam: boolean }; // authors, keywords: comma separated
+type Share = { cesta?: string; seznam?: boolean };
 
 const names = (value: unknown): string =>
   (Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [])
@@ -36,17 +38,27 @@ const names = (value: unknown): string =>
     .filter(Boolean)
     .join(', ');
 const split = (text: string) => text.split(',').map(s => s.trim()).filter(Boolean);
+const shareOf = (meta: unknown): Share => (meta && typeof meta === 'object' ? (meta as Share) : {});
+// ~/sdilene -> /srv/verejne/sdilene/<user>; one share = one folder <name>-<32 hex> (the code makes the URL unguessable)
+const SHARE = /^sdilene\/([^/]+-)?[0-9a-f]{32}\/[^/]+\.ipynb$/;
+const SHARE_DIR = /^(.+-)?[0-9a-f]{32}$/;
 
 class MetaForm extends Widget implements Dialog.IBodyWidget<Meta> {
-  private inputs: Record<keyof Meta, HTMLInputElement>;
+  private inputs = {} as Record<'title' | 'authors' | 'keywords', HTMLInputElement>;
+  private listed = document.createElement('input');
   constructor(meta: Meta) {
     super();
-    const fields: [keyof Meta, string, string][] = [
+    const check = document.createElement('label');
+    check.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:16px';
+    this.listed.type = 'checkbox';
+    this.listed.checked = meta.seznam;
+    check.append(this.listed, 'Zobrazit v seznamu zveřejněných notebooků (jinak ho uvidí jen ten, kdo má odkaz)');
+    this.node.append(check);
+    const fields: ['title' | 'authors' | 'keywords', string, string][] = [
       ['title', 'Název', 'Logistický růst'],
       ['authors', 'Autoři (oddělte čárkou)', 'Jan Novák, Eva Dvořáková'],
       ['keywords', 'Klíčová slova (oddělte čárkou)', 'ODE, ekologie']
     ];
-    this.inputs = {} as Record<keyof Meta, HTMLInputElement>;
     for (const [key, label, example] of fields) {
       const row = document.createElement('label');
       row.style.cssText = 'display:block;margin-bottom:12px';
@@ -59,11 +71,11 @@ class MetaForm extends Widget implements Dialog.IBodyWidget<Meta> {
       this.node.append(row);
       this.inputs[key] = input;
     }
-    this.node.style.minWidth = '28em';
+    this.node.style.cssText = 'min-width:28em;max-width:36em';
   }
   getValue(): Meta {
-    const v = (k: keyof Meta) => this.inputs[k].value.trim();
-    return { title: v('title'), authors: v('authors'), keywords: v('keywords') };
+    const v = (k: 'title' | 'authors' | 'keywords') => this.inputs[k].value.trim();
+    return { title: v('title'), authors: v('authors'), keywords: v('keywords'), seznam: this.listed.checked };
   }
 }
 
@@ -198,7 +210,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
     palette?.addItem({ command: RELOAD, category: 'MENDELU' });
     void loadModels();
 
-    // Public notebooks service of the hub (tljh verejne.py): list, sharing by link, metadata; menu MENDELU.
+    // Public notebooks service of the hub (tljh verejne.py): list of public notebooks; menu MENDELU.
     const PUBLIC = PageConfig.getOption('hubPrefix').replace(/hub\/$/, '') + 'services/verejne/';
     app.commands.addCommand('nbcheck:public', {
       label: 'Zveřejněné notebooky',
@@ -207,121 +219,277 @@ const plugin: JupyterFrontEndPlugin<void> = {
     });
     palette?.addItem({ command: 'nbcheck:public', category: 'MENDELU' });
 
-    // Title, authors and keywords without editing JSON (shown on the public page and in the list).
-    const editMeta = async (): Promise<boolean> => {
-      const panel = tracker.currentWidget;
-      if (!panel?.model) {
-        return false;
+    // Sharing (verejne.py): MENDELU -> Vlastnosti notebooku…, Sdílet…, Zrušit sdílení, Moje sdílené notebooky.
+    const contents = app.serviceManager.contents;
+    const user = PageConfig.getOption('hubUser');
+    const seg = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+    const urlOf = (path: string) => new URL(PUBLIC + seg(`sdilene/${user}/${path.slice('sdilene/'.length)}`), location.href).href;
+    const exists = async (path?: string) => {
+      try {
+        return path ? await contents.get(path, { content: true }) : null;
+      } catch {
+        return null;
       }
-      const model = panel.model;
+    };
+
+    // Form with the list checkbox, title, authors and keywords, without editing JSON; saves the notebook.
+    const editMeta = async (panel: NotebookPanel, title: string, ok: string, seznam?: boolean): Promise<boolean> => {
+      const model = panel.model!;
+      const share = shareOf(model.getMetadata('verejne'));
       const res = await showDialog({
-        title: 'Vlastnosti notebooku',
+        title,
         body: new MetaForm({
           title: String(model.getMetadata('title') ?? ''),
           authors: names(model.getMetadata('authors')),
-          keywords: names(model.getMetadata('keywords'))
+          keywords: names(model.getMetadata('keywords')),
+          seznam: seznam ?? share.seznam === true
         }),
-        focusNodeSelector: 'input',
-        buttons: [Dialog.cancelButton({ label: 'Zrušit' }), Dialog.okButton({ label: 'Uložit' })]
+        focusNodeSelector: 'input[type=text], input:not([type])',
+        buttons: [Dialog.cancelButton({ label: 'Zrušit' }), Dialog.okButton({ label: ok })]
       });
       if (!res.button.accept || !res.value) {
         return false;
       }
-      const { title, authors, keywords } = res.value;
+      const { authors, keywords } = res.value;
       const set = (key: string, value: unknown, empty: boolean) =>
         empty ? model.deleteMetadata(key) : model.setMetadata(key, value as any);
-      set('title', title, !title);
+      set('title', res.value.title, !res.value.title);
       set('authors', split(authors).map(name => ({ name })), !split(authors).length);
       set('keywords', split(keywords), !split(keywords).length);
+      model.setMetadata('verejne', { ...share, seznam: res.value.seznam });
       await panel.context.save();
       return true;
     };
+
+    const showLink = async (path: string, note = '') => {
+      const url = urlOf(path);
+      const body = document.createElement('div');
+      const link = document.createElement('input');
+      link.className = 'jp-mod-styled';
+      link.readOnly = true;
+      link.value = url;
+      link.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-bottom:12px';
+      link.onfocus = () => link.select();
+      const text = document.createElement('p');
+      text.textContent = `Kdo má odkaz, uvidí notebook i bez přihlášení. QR kód je na stránce (tlačítko QR kód). ${note}`;
+      body.append(link, text);
+      body.style.maxWidth = '36em';
+      const res = await showDialog({
+        title: 'Odkaz na sdílený notebook',
+        body: new Widget({ node: body }),
+        buttons: [
+          Dialog.cancelButton({ label: 'Zavřít' }),
+          Dialog.createButton({ label: 'Kopírovat' }),
+          Dialog.okButton({ label: 'Otevřít' })
+        ]
+      });
+      if (res.button.label === 'Kopírovat') {
+        copy(url);
+      } else if (res.button.accept) {
+        window.open(url, '_blank');
+      }
+    };
+    const copy = (url: string) => {
+      Clipboard.copyToSystem(url);
+      Notification.success('Odkaz je ve schránce.', { autoClose: 3000 });
+    };
+
+    // Delete the folder of a share (its files first: the server refuses to delete a non-empty folder).
+    const unshare = async (path: string) => {
+      const dir = path.slice(0, path.lastIndexOf('/'));
+      const listing = await contents.get(dir, { content: true });
+      for (const item of listing.content as { path: string }[]) {
+        await contents.delete(item.path);
+      }
+      await contents.delete(dir);
+    };
+
     app.commands.addCommand('nbcheck:metadata', {
       label: 'Vlastnosti notebooku…',
-      caption: 'Název, autoři a klíčová slova zveřejněného notebooku (bez úprav JSONu)',
+      caption: 'Název, autoři, klíčová slova a zařazení do seznamu (bez úprav JSONu)',
       isEnabled: () => tracker.currentWidget !== null,
-      execute: editMeta
+      execute: () => tracker.currentWidget && editMeta(tracker.currentWidget, 'Vlastnosti notebooku', 'Uložit')
     });
-    palette?.addItem({ command: 'nbcheck:metadata', category: 'MENDELU' });
 
-    // Sharing by link only (verejne.py): ~/odkazem -> /srv/verejne/odkazem/<user> (0711, nobody can list it),
-    // notebook in odkazem/<32 hex>/ is served, but never listed. In ~/verejne it is public and listed.
-    const seg = (path: string) => path.split('/').map(encodeURIComponent).join('/');
-    const TOKEN_DIR = /^odkazem\/[0-9a-f]{32}\//;
-    app.commands.addCommand('nbcheck:share-link', {
-      label: 'Sdílet odkazem…',
-      caption: 'Odkaz a QR kód na notebook bez přihlášení; mimo složku verejne není v seznamu zveřejněných',
+    app.commands.addCommand('nbcheck:share', {
+      label: 'Sdílet…',
+      caption: 'Kopie notebooku na adrese bez přihlášení (odkaz, QR kód), volitelně i v seznamu zveřejněných',
       isEnabled: () => tracker.currentWidget !== null,
       execute: async () => {
         const panel = tracker.currentWidget;
-        if (!panel) {
+        if (!panel?.model) {
           return;
         }
-        let path = panel.context.path;
-        let note = panel.context.model.dirty ? 'Notebook má neuložené změny. Stránka ukazuje uloženou verzi.' : '';
-        let rel: string;
-        let copied = false;
-        if (path.startsWith('verejne/')) {
-          rel = path.slice('verejne/'.length);
-          note = `Notebook je ve složce verejne, je tedy i v seznamu zveřejněných. ${note}`;
-        } else if (TOKEN_DIR.test(path)) {
-          rel = `odkazem/${PageConfig.getOption('hubUser')}/${path.slice('odkazem/'.length)}`;
-        } else {
-          // metadata first: they go into the copy (and stay in the original too)
-          if (!(await editMeta())) {
-            return;
-          }
-          const dir = `odkazem/${crypto.randomUUID().replace(/-/g, '')}`;
-          path = `${dir}/${path.split('/').pop()}`;
-          try {
-            const contents = app.serviceManager.contents;
-            await contents.save(dir, { type: 'directory' });
-            // current state, including unsaved changes
-            await contents.save(path, { type: 'notebook', format: 'json', content: panel.context.model.toJSON() });
-          } catch (err) {
-            await showErrorMessage(
-              'Sdílení odkazem není dostupné',
-              `Kopii se nepodařilo uložit do ~/${dir}. Sdílení odkazem pro váš účet nejspíš nepovolil správce hubu.\n\n${err}`
-            );
-            return;
-          }
-          rel = `odkazem/${PageConfig.getOption('hubUser')}/${path.slice('odkazem/'.length)}`;
-          copied = true;
-          note = `Zkopírováno do ~/${path}. Změny dělejte v této kopii, sdílení dalšího originálu vytvoří nový odkaz. Zrušení sdílení: smazat složku ~/${dir}.`;
+        if (SHARE.test(panel.context.path)) {
+          // the shared copy itself: changes go live on save
+          const dirty = panel.model.dirty ? 'Notebook má neuložené změny, stránka ukazuje uloženou verzi.' : '';
+          return showLink(panel.context.path, `Toto je sdílená kopie, uložené změny se ukážou hned. ${dirty}`);
         }
-        const url = new URL(PUBLIC + seg(rel), location.href).href;
-        const body = document.createElement('div');
-        const link = document.createElement('input');
-        link.className = 'jp-mod-styled';
-        link.readOnly = true;
-        link.value = url;
-        link.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-bottom:12px';
-        link.onfocus = () => link.select();
-        const text = document.createElement('p');
-        text.textContent = `Kdo má odkaz, uvidí notebook i bez přihlášení. QR kód je na stránce (tlačítko QR kód). ${note}`;
-        body.append(link, text);
-        body.style.maxWidth = '36em';
-        const res = await showDialog({
-          title: 'Odkaz na notebook',
-          body: new Widget({ node: body }),
-          buttons: [
-            Dialog.cancelButton({ label: 'Zavřít' }),
-            ...(copied ? [] : [Dialog.createButton({ label: 'Vlastnosti…' })]),
-            Dialog.createButton({ label: 'Kopírovat' }),
-            Dialog.okButton({ label: 'Otevřít' })
-          ]
-        });
-        if (res.button.label === 'Kopírovat') {
-          Clipboard.copyToSystem(url);
-          Notification.success('Odkaz je ve schránce.', { autoClose: 3000 });
-        } else if (res.button.label === 'Vlastnosti…') {
-          await editMeta();
-        } else if (res.button.accept) {
-          window.open(url, '_blank');
+        const old = shareOf(panel.model.getMetadata('verejne')).cesta;
+        const copyModel = old && SHARE.test(old) ? await exists(old) : null;
+        const copyListed = copyModel ? shareOf((copyModel.content as any)?.metadata?.verejne).seznam === true : undefined;
+        if (!(await editMeta(panel, copyModel ? 'Aktualizovat sdílený notebook' : 'Sdílet notebook',
+                             copyModel ? 'Aktualizovat' : 'Sdílet', copyListed))) {
+          return;
         }
+        const name = panel.context.path.split('/').pop()!;
+        const target = copyModel ? old! : `sdilene/${name.replace(/\.ipynb$/, '')}-${crypto.randomUUID().replace(/-/g, '')}/${name}`;
+        try {
+          if (!copyModel) {
+            await contents.save(target.slice(0, target.lastIndexOf('/')), { type: 'directory' });
+          }
+          panel.model.setMetadata('verejne', { ...shareOf(panel.model.getMetadata('verejne')), cesta: target });
+          // current state, including unsaved changes
+          await contents.save(target, { type: 'notebook', format: 'json', content: panel.model.toJSON() });
+          await panel.context.save();
+        } catch (err) {
+          await showErrorMessage(
+            'Sdílení se nepovedlo',
+            `Kopii se nepodařilo uložit do ~/${target}. Chybí-li složka ~/sdilene, sdílení pro váš účet nepovolil správce hubu.\n\n${err}`
+          );
+          return;
+        }
+        await showLink(target, copyModel ? 'Sdílená kopie je aktualizovaná, odkaz zůstává stejný.'
+          : 'Po změnách notebooku stačí znovu Sdílet…, odkaz zůstane stejný. Přehled: MENDELU → Moje sdílené notebooky.');
       }
     });
-    palette?.addItem({ command: 'nbcheck:share-link', category: 'MENDELU' });
+
+    app.commands.addCommand('nbcheck:unshare', {
+      label: 'Zrušit sdílení',
+      caption: 'Smaže sdílenou kopii otevřeného notebooku, odkaz přestane fungovat',
+      isEnabled: () => tracker.currentWidget !== null,
+      execute: async () => {
+        const panel = tracker.currentWidget;
+        if (!panel?.model) {
+          return;
+        }
+        const isCopy = SHARE.test(panel.context.path);
+        const target = isCopy ? panel.context.path : shareOf(panel.model.getMetadata('verejne')).cesta;
+        if (!target || !SHARE.test(target) || !(await exists(target))) {
+          return showErrorMessage('Zrušit sdílení', 'Tento notebook není sdílený.');
+        }
+        const res = await showDialog({
+          title: 'Zrušit sdílení?',
+          body: `Sdílená kopie ~/${target} se smaže a odkaz přestane fungovat.`,
+          buttons: [Dialog.cancelButton({ label: 'Ne' }), Dialog.warnButton({ label: 'Zrušit sdílení' })]
+        });
+        if (!res.button.accept) {
+          return;
+        }
+        await unshare(target);
+        if (isCopy) {
+          panel.dispose();
+        } else {
+          panel.model.deleteMetadata('verejne');
+          await panel.context.save();
+        }
+        Notification.success('Sdílení je zrušené.', { autoClose: 3000 });
+      }
+    });
+
+    // Overview of my shares: link, list on/off, edit, unshare. Reads every shared notebook.
+    // ponytail: downloads whole notebooks for their metadata, fine for tens of shares
+    app.commands.addCommand('nbcheck:shares', {
+      label: 'Moje sdílené notebooky',
+      caption: 'Přehled všeho, co sdílíte: odkazy, zařazení do seznamu, zrušení sdílení',
+      execute: () => {
+        const content = new Widget();
+        content.node.style.cssText = 'padding:16px;overflow:auto';
+        const widget = new MainAreaWidget({ content });
+        widget.title.label = 'Moje sdílené notebooky';
+        widget.title.closable = true;
+        const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', css = '') => {
+          const e = document.createElement(tag);
+          e.textContent = text;
+          e.style.cssText = css;
+          return e;
+        };
+        const button = (label: string, onclick: () => unknown, warn = false) => {
+          const b = el('button', label);
+          b.className = `jp-Button jp-mod-styled ${warn ? 'jp-mod-warn' : 'jp-mod-reject'}`;
+          b.style.margin = '2px';
+          b.onclick = async () => {
+            try {
+              await onclick();
+            } catch (err) {
+              await showErrorMessage('Chyba', String(err));
+            }
+          };
+          return b;
+        };
+        const load = async () => {
+          content.node.replaceChildren(el('p', 'Načítám…'));
+          const dirs = await exists('sdilene');
+          if (!dirs) {
+            content.node.replaceChildren(el('p', 'Sdílení pro váš účet nepovolil správce hubu (chybí složka ~/sdilene).'));
+            return;
+          }
+          const files: any[] = [];
+          for (const dir of dirs.content as any[]) {
+            if (dir.type === 'directory' && SHARE_DIR.test(dir.name)) {
+              for (const f of ((await exists(dir.path))?.content ?? []) as any[]) {
+                if (SHARE.test(f.path)) {
+                  files.push(await contents.get(f.path, { content: true }));
+                }
+              }
+            }
+          }
+          files.sort((a, b) => b.last_modified.localeCompare(a.last_modified));
+          const head = el('p', files.length ? '' : 'Zatím nic nesdílíte. Otevřete notebook a zvolte MENDELU → Sdílet….');
+          head.append(button('Obnovit', load));
+          const table = el('table', '', 'border-collapse:collapse;width:100%');
+          const tr = el('tr');
+          for (const h of ['Notebook', 'V seznamu', 'Změněno', '']) {
+            tr.append(el('th', h, 'text-align:left;padding:6px;border-bottom:1px solid var(--jp-border-color1)'));
+          }
+          table.append(tr);
+          for (const f of files) {
+            const meta = f.content?.metadata ?? {};
+            const listed = shareOf(meta.verejne).seznam === true;
+            const row = el('tr');
+            const cell = (child: Node | string) => {
+              const td = el('td', '', 'padding:6px;border-bottom:1px solid var(--jp-border-color2);vertical-align:top');
+              td.append(child);
+              row.append(td);
+              return td;
+            };
+            const name = el('div', meta.title || f.name, 'font-weight:600');
+            cell(name).append(el('div', `~/${f.path}`, 'color:var(--jp-ui-font-color2);font-size:var(--jp-ui-font-size0)'));
+            cell(listed ? 'ano' : 'jen odkazem');
+            cell(new Date(f.last_modified).toLocaleString('cs'));
+            const actions = cell('');
+            actions.append(
+              button('Otevřít stránku', () => window.open(urlOf(f.path), '_blank')),
+              button('Kopírovat odkaz', () => copy(urlOf(f.path))),
+              button('Upravit', () => app.commands.execute('docmanager:open', { path: f.path })),
+              button(listed ? 'Jen odkazem' : 'Do seznamu', async () => {
+                f.content.metadata = { ...meta, verejne: { ...shareOf(meta.verejne), seznam: !listed } };
+                await contents.save(f.path, { type: 'notebook', format: 'json', content: f.content });
+                await load();
+              }),
+              button('Zrušit sdílení', async () => {
+                const res = await showDialog({
+                  title: 'Zrušit sdílení?',
+                  body: `Sdílená kopie ~/${f.path} se smaže a odkaz přestane fungovat.`,
+                  buttons: [Dialog.cancelButton({ label: 'Ne' }), Dialog.warnButton({ label: 'Zrušit sdílení' })]
+                });
+                if (res.button.accept) {
+                  await unshare(f.path);
+                  await load();
+                }
+              }, true)
+            );
+            table.append(row);
+          }
+          content.node.replaceChildren(head, ...(files.length ? [table] : []));
+        };
+        app.shell.add(widget, 'main');
+        void load();
+      }
+    });
+    for (const command of ['nbcheck:metadata', 'nbcheck:share', 'nbcheck:unshare', 'nbcheck:shares']) {
+      palette?.addItem({ command, category: 'MENDELU' });
+    }
 
     // lab?nbopen=<hub root>services/verejne/raw/X.ipynb (button on a public notebook, see tljh verejne.py):
     // copy the notebook into the user's current folder and open it. Only that service, same origin.
