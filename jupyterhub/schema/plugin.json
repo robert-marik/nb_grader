@@ -166,6 +166,15 @@
             }
           }
         ]
+      },
+      {
+        "id": "jp-mainmenu-file",
+        "items": [
+          {
+            "command": "nbcheck:public",
+            "rank": 100
+          }
+        ]
       }
     ],
     "context": [

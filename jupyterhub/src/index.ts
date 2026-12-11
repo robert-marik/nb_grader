@@ -1,6 +1,6 @@
 import { JupyterFrontEnd, JupyterFrontEndPlugin } from '@jupyterlab/application';
 import { ICommandPalette, MainAreaWidget } from '@jupyterlab/apputils';
-import { URLExt } from '@jupyterlab/coreutils';
+import { PageConfig, URLExt } from '@jupyterlab/coreutils';
 import { INotebookTracker } from '@jupyterlab/notebook';
 import { IRenderMimeRegistry } from '@jupyterlab/rendermime';
 import { ServerConnection } from '@jupyterlab/services';
@@ -148,6 +148,31 @@ const plugin: JupyterFrontEndPlugin<void> = {
     palette?.addItem({ command: CMD, category: 'Kontrola' });
     palette?.addItem({ command: RELOAD, category: 'Kontrola' });
     void loadModels();
+
+    // Public notebooks service of the hub (tljh verejne.py): list in File menu, and the button below.
+    const PUBLIC = PageConfig.getOption('hubPrefix').replace(/hub\/$/, '') + 'services/verejne/';
+    app.commands.addCommand('nbcheck:public', {
+      label: 'Zveřejněné notebooky',
+      caption: 'Seznam notebooků zveřejněných na tomto hubu (otevře se v nové záložce)',
+      execute: () => window.open(PUBLIC, '_blank')
+    });
+    palette?.addItem({ command: 'nbcheck:public', category: 'Kontrola' });
+
+    // lab?nbopen=<hub root>services/verejne/raw/X.ipynb (button on a public notebook, see tljh verejne.py):
+    // copy the notebook into the user's current folder and open it. Only that service, same origin.
+    const url = new URL(location.href);
+    const nbopen = url.searchParams.get('nbopen');
+    if (nbopen) {
+      url.searchParams.delete('nbopen');
+      history.replaceState(history.state, '', url); // a page reload must not copy it again
+      const target = new URL(nbopen, location.href);
+      if (target.origin === location.origin && target.pathname.startsWith(PUBLIC + 'raw/')) {
+        // ponytail: decoded path -> file name; names containing '?' or '#' would break
+        void app.restored.then(() =>
+          app.commands.execute('filebrowser:open-url', { url: decodeURIComponent(target.pathname) })
+        );
+      }
+    }
   }
 };
 
