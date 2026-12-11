@@ -27,6 +27,18 @@ async function request(init: RequestInit): Promise<{ ok: boolean; text: string }
   return { ok: res.ok, text: await res.text() };
 }
 
+// May my shares be in the public list: the hub admin adds the user to the unix group verejne (GET /nbcheck/seznam).
+async function approved(): Promise<boolean> {
+  const settings = ServerConnection.makeSettings();
+  try {
+    const res = await ServerConnection.makeRequest(URLExt.join(settings.baseUrl, 'nbcheck', 'seznam'), {}, settings);
+    return res.ok && (await res.json()).povoleno === true;
+  } catch {
+    return false;
+  }
+}
+const WAITING = 'Do seznamu se notebook dostane, až váš účet schválí správce hubu. Do té doby ho uvidí jen ten, kdo má odkaz.';
+
 // Notebook metadata shown by the tljh service verejne.py: title, authors [{name}], keywords [str],
 // verejne {cesta: "sdilene/<name>-<32 hex>/X.ipynb" (the shared copy), seznam: bool (in the public list)}.
 type Meta = { title: string; authors: string; keywords: string; seznam: boolean }; // authors, keywords: comma separated
@@ -46,7 +58,7 @@ const SHARE_DIR = /^(.+-)?[0-9a-f]{32}$/;
 class MetaForm extends Widget implements Dialog.IBodyWidget<Meta> {
   private inputs = {} as Record<'title' | 'authors' | 'keywords', HTMLInputElement>;
   private listed = document.createElement('input');
-  constructor(meta: Meta) {
+  constructor(meta: Meta, ok: boolean) {
     super();
     const check = document.createElement('label');
     check.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:16px';
@@ -54,6 +66,12 @@ class MetaForm extends Widget implements Dialog.IBodyWidget<Meta> {
     this.listed.checked = meta.seznam;
     check.append(this.listed, 'Zobrazit v seznamu zveřejněných notebooků (jinak ho uvidí jen ten, kdo má odkaz)');
     this.node.append(check);
+    if (!ok) {
+      const note = document.createElement('p');
+      note.textContent = WAITING;
+      note.style.cssText = 'margin:-8px 0 16px;color:var(--jp-ui-font-color2)';
+      this.node.append(note);
+    }
     const fields: ['title' | 'authors' | 'keywords', string, string][] = [
       ['title', 'Název', 'Logistický růst'],
       ['authors', 'Autoři (oddělte čárkou)', 'Jan Novák, Eva Dvořáková'],
@@ -243,7 +261,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
           authors: names(model.getMetadata('authors')),
           keywords: names(model.getMetadata('keywords')),
           seznam: seznam ?? share.seznam === true
-        }),
+        }, await approved()),
         focusNodeSelector: 'input[type=text], input:not([type])',
         buttons: [Dialog.cancelButton({ label: 'Zrušit' }), Dialog.okButton({ label: ok })]
       });
@@ -368,7 +386,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
         } catch (err) {
           await showErrorMessage(
             'Sdílení se nepovedlo',
-            `Kopii se nepodařilo uložit do ~/${target}. Chybí-li složka ~/sdilene, sdílení pro váš účet nepovolil správce hubu.\n\n${err}`
+            `Kopii se nepodařilo uložit do ~/${target}. Chybí-li složka ~/sdilene, zastavte a znovu spusťte server (File → Hub Control Panel), složka se založí.\n\n${err}`
           );
           return;
         }
@@ -442,9 +460,11 @@ const plugin: JupyterFrontEndPlugin<void> = {
         };
         const load = async () => {
           content.node.replaceChildren(el('p', 'Načítám…'));
-          const dirs = await exists('sdilene');
+          const [dirs, ok] = await Promise.all([exists('sdilene'), approved()]);
           if (!dirs) {
-            content.node.replaceChildren(el('p', 'Sdílení pro váš účet nepovolil správce hubu (chybí složka ~/sdilene).'));
+            content.node.replaceChildren(
+              el('p', 'Chybí složka ~/sdilene. Zastavte a znovu spusťte server (File → Hub Control Panel), složka se založí.')
+            );
             return;
           }
           const files: any[] = [];
@@ -478,7 +498,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
             };
             const name = el('div', meta.title || f.name, 'font-weight:600');
             cell(name).append(el('div', `~/${f.path}`, 'color:var(--jp-ui-font-color2);font-size:var(--jp-ui-font-size0)'));
-            cell(listed ? 'ano' : 'jen odkazem');
+            cell(listed ? (ok ? 'ano' : 'čeká na schválení') : 'jen odkazem').title = listed && !ok ? WAITING : '';
             cell(new Date(f.last_modified).toLocaleString('cs'));
             const actions = cell('');
             actions.append(

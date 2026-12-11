@@ -22,7 +22,7 @@ Ověřeno s TLJH 2.0.0, JupyterLab 4.6.6, google-genai 3.6.1.
 
 ```bash
 sudo git clone https://github.com/robert-marik/nb_grader /opt/nb_grader
-sudo /opt/tljh/user/bin/pip install nbcheck-0.8.1-py3-none-any.whl markdown
+sudo /opt/tljh/user/bin/pip install nbcheck-0.9.0-py3-none-any.whl markdown
 ```
 
 Wheel je příloha [GitHub release](https://github.com/robert-marik/nb_grader/releases), nebo ho sestavte
@@ -38,7 +38,9 @@ skript se spouští při každé kontrole znovu. Nový wheel je potřeba jen př
 ## Sdílení notebooků (služba `verejne` na TLJH)
 
 Rozšíření podporuje službu hubu `/services/verejne/` (`verejne.py` v konfiguraci TLJH, návod v jejím NAVOD.md,
-oddíl 8). Sdílené kopie jsou v `~/sdilene/<název>-<32 hex>/` (symlink do `/srv/verejne/sdilene/<jmeno>`, zakládá admin).
+oddíl 8). Sdílené kopie jsou v `~/sdilene/<název>-<32 hex>/` (symlink do `/srv/verejne/sdilene/<jmeno>`, zakládá hub
+při startu serveru). Sdílet odkazem může každý, do seznamu zveřejněných jen ten, koho správce přidá do unixové skupiny
+`verejne` (`GET /nbcheck/seznam` → `{"povoleno": bool}`); ostatním dialog i přehled ukážou „čeká na schválení“.
 - **MENDELU → Sdílet…**: dialog (zařazení do seznamu zveřejněných, název, autoři, klíčová slova), pak uloží kopii
   notebooku a ukáže odkaz. Znovu = aktualizace téže kopie, odkaz se nemění (cesta v metadatech `verejne.cesta`).
 - **MENDELU → Moje sdílené notebooky**: přehled sdílení (odkaz, do seznamu / jen odkazem, upravit, zrušit).
@@ -109,7 +111,7 @@ Stačí kdekoli s node ≥ 20:
 ```bash
 cd jupyterhub
 python3 -m venv /tmp/nbb && . /tmp/nbb/bin/activate && pip install jupyterlab==4.6.6 build
-jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.8.1-py3-none-any.whl
+jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.9.0-py3-none-any.whl
 ```
 
 ## Soubory

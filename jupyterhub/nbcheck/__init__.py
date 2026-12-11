@@ -11,11 +11,16 @@ Runs as the user, like the rest of their Jupyter server.
 GET -> {"login": str|null}; PUT {"token"} -> verifies and saves it ("" deletes it), {"login"};
 POST {"notebook", "name", "public", "id"?, "old"?} -> {"id", "url", "public"}: creates a gist, or with "id" updates
 it (file "old" renamed to "name"); a gist that no longer exists (404) is created anew.
+
+GET /nbcheck/seznam -> {"povoleno": bool}: may this user's shares be in the public list of the tljh service verejne.py
+(the admin adds the user to the unix group verejne); sharing by link works for everyone.
 """
 
 import asyncio
+import grp
 import json
 import os
+import pwd
 import sys
 from pathlib import Path
 
@@ -158,6 +163,19 @@ class GistHandler(APIHandler):
         self.finish({"id": data["id"], "url": data["html_url"], "public": data["public"]})
 
 
+def approved(group="verejne") -> bool:
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name in grp.getgrnam(group).gr_mem
+    except KeyError:
+        return False
+
+
+class SeznamHandler(APIHandler):
+    @web.authenticated
+    def get(self):
+        self.finish({"povoleno": approved()})
+
+
 def _jupyter_labextension_paths():
     return [{"src": "labextension", "dest": "nbcheck"}]
 
@@ -168,7 +186,8 @@ def _jupyter_server_extension_points():
 
 def _load_jupyter_server_extension(app):
     route = url_path_join(app.web_app.settings["base_url"], "nbcheck")
-    app.web_app.add_handlers(".*$", [(route, CheckHandler), (url_path_join(route, "gist"), GistHandler)])
+    app.web_app.add_handlers(".*$", [(route, CheckHandler), (url_path_join(route, "gist"), GistHandler),
+                                    (url_path_join(route, "seznam"), SeznamHandler)])
 
 
 if __name__ == "__main__":
@@ -196,4 +215,5 @@ if __name__ == "__main__":
     assert [c[0] for c in calls] == ["PATCH", "POST"], calls  # not mine -> new gist
     asyncio.run(publish("t", "a.ipynb", {"notebook": nb, "id": "../user"}, fake))
     assert calls[-1][1] == "/gists", calls  # no path tricks in the id
+    assert approved("skupina-ktera-neni") is False
     print("OK")
