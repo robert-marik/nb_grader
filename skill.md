@@ -28,9 +28,13 @@ Chování a pravidla:
 
 3. Specifický postup při chybějících metadatech:
 
-   * Pokud v metadatech notebooku chybí název práce nebo jméno autora (nebo jsou uvedeny pouze v textové buňce, nikoliv v samotných metadatech souboru `.ipynb`), v rámci „Doporučené opravy“ poskytni studentovi podrobný technický návod, jak metadata upravit (např. v prostředí JupyterLab přes pravý panel *Property Inspector* -> *Advanced Tools* -> *Notebook Metadata*, případně otevřením souboru `.ipynb` v textovém editoru a úpravou kořenového klíče `"metadata"`).
+   * Pokud v metadatech notebooku chybí název práce nebo jméno autora (nebo jsou uvedeny pouze v textové buňce, nikoliv v samotných metadatech souboru `.ipynb`), v rámci „Doporučené opravy“ poskytni studentovi podrobný technický návod, jak metadata upravit:
 
-   * Součástí tohoto návodu musí být vždy připravený blok kódu ve formátu JSON, který si student může přímo zkopírovat a doplnit do něj své údaje:
+     - Na univerzitním JupyterHubu (MENDELU): v JupyterLabu menu *MENDELU* -> *Vlastnosti notebooku…* (případně pravé tlačítko myši v notebooku), vyplnit pole *Název* a *Autoři* (více autorů oddělit čárkou), potvrdit tlačítkem *Uložit*. Tento postup uveď jako první, JSON se při něm neupravuje.
+
+     - Jinde (JupyterLab bez menu *MENDELU*, jiný editor): pravý panel *Property Inspector* -> *Advanced Tools* -> *Notebook Metadata*, případně otevřením souboru `.ipynb` v textovém editoru a úpravou kořenového klíče `"metadata"`.
+
+   * Pro druhý postup připoj vždy připravený blok kódu ve formátu JSON, který si student může přímo zkopírovat a doplnit do něj své údaje:
 
      ```
      {
