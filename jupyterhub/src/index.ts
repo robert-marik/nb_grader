@@ -326,7 +326,24 @@ const plugin: JupyterFrontEndPlugin<void> = {
           return showLink(panel.context.path, `Toto je sdílená kopie, uložené změny se ukážou hned. ${dirty}`);
         }
         const old = shareOf(panel.model.getMetadata('verejne')).cesta;
-        const copyModel = old && SHARE.test(old) ? await exists(old) : null;
+        let copyModel = old && SHARE.test(old) ? await exists(old) : null;
+        if (copyModel && copyModel.name !== panel.context.path.split('/').pop()) {
+          // imported or duplicated notebook (or a renamed original) still points at an existing share
+          const res = await showDialog({
+            title: 'Notebook už je sdílený',
+            body: `Tento notebook ukazuje na sdílení ~/${old}. Aktualizovat to sdílení (odkaz zůstane), nebo sdílet jako nový notebook s novým odkazem?`,
+            buttons: [
+              Dialog.cancelButton({ label: 'Zrušit' }),
+              Dialog.createButton({ label: 'Sdílet jako nový' }),
+              Dialog.okButton({ label: 'Aktualizovat' })
+            ]
+          });
+          if (res.button.label === 'Sdílet jako nový') {
+            copyModel = null;
+          } else if (!res.button.accept) {
+            return;
+          }
+        }
         const copyListed = copyModel ? shareOf((copyModel.content as any)?.metadata?.verejne).seznam === true : undefined;
         if (!(await editMeta(panel, copyModel ? 'Aktualizovat sdílený notebook' : 'Sdílet notebook',
                              copyModel ? 'Aktualizovat' : 'Sdílet', copyListed))) {
@@ -340,7 +357,9 @@ const plugin: JupyterFrontEndPlugin<void> = {
           }
           panel.model.setMetadata('verejne', { ...shareOf(panel.model.getMetadata('verejne')), cesta: target });
           // current state, including unsaved changes
-          await contents.save(target, { type: 'notebook', format: 'json', content: panel.model.toJSON() });
+          const nb = panel.model.toJSON() as any;
+          delete nb.metadata?.verejne?.cesta; // a downloaded copy must not point at (and later overwrite) this share
+          await contents.save(target, { type: 'notebook', format: 'json', content: nb });
           await panel.context.save();
         } catch (err) {
           await showErrorMessage(

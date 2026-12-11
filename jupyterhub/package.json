@@ -1,6 +1,6 @@
 {
   "name": "nbcheck",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Kontrola notebooku, vlastnosti a sdílení (menu MENDELU)",
   "license": "MIT",
   "main": "lib/index.js",
