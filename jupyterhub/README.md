@@ -11,13 +11,18 @@ položka `api_key`). Výchozí model bere odtamtud (`model_id`), jinak z `/opt/t
 jinak `gemini-3.1-flash-lite`. Studentům bez klíče se místo seznamu modelů ukáže hláška, ať ho nastaví v NBI → Settings.
 Po nastavení klíče stačí v podmenu kliknout na poslední položku **Načíst seznam modelů znovu**.
 
+Stejný seznam nabízí rozšíření i v **NBI → Settings**: pod polem **Model** je rozbalovací menu, výběr se zapíše
+do pole a uloží tlačítkem Save. Ručně napsat jiný model jde dál. Bez klíče je menu neaktivní s hláškou; po uložení
+klíče stačí nastavení zavřít a otevřít znovu. Pole se hledá podle placeholderu NBI 6.3 (anglicky a česky),
+po upgradu NBI zkontrolovat, že se menu pořád ukazuje.
+
 Ověřeno s TLJH 2.0.0, JupyterLab 4.6.6, google-genai 3.6.1.
 
 ## Instalace na server (TLJH)
 
 ```bash
 sudo git clone https://github.com/robert-marik/nb_grader /opt/nb_grader
-sudo /opt/tljh/user/bin/pip install nbcheck-0.3.0-py3-none-any.whl markdown
+sudo /opt/tljh/user/bin/pip install nbcheck-0.4.0-py3-none-any.whl markdown
 ```
 
 Wheel je příloha [GitHub release](https://github.com/robert-marik/nb_grader/releases), nebo ho sestavte
@@ -77,7 +82,7 @@ Stačí kdekoli s node ≥ 20:
 ```bash
 cd jupyterhub
 python3 -m venv /tmp/nbb && . /tmp/nbb/bin/activate && pip install jupyterlab==4.6.6 build
-jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.3.0-py3-none-any.whl
+jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.4.0-py3-none-any.whl
 ```
 
 ## Soubory

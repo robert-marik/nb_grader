@@ -8,6 +8,9 @@ import { ServerConnection } from '@jupyterlab/services';
 const CMD = 'nbcheck:check'; // args {slot?: number}: slot = index into the model list, none = default model
 const RELOAD = 'nbcheck:reload-models';
 const TITLE = 'Zkontrolovat notebook pro předmět DMP';
+const LOADING = 'Načítám seznam modelů…';
+// Placeholder of the chat Model field in NBI → Settings (NBI 6.3, English and cs_CZ).
+const MODEL_FIELD = ['Model (must support streaming)', 'Model (musí podporovat streamování)'];
 
 async function request(init: RequestInit): Promise<{ ok: boolean; text: string }> {
   const settings = ServerConnection.makeSettings();
@@ -30,12 +33,48 @@ const plugin: JupyterFrontEndPlugin<void> = {
     let models: string[] = [];
     let defaultModel = '';
     let status = '';
-    const notify = () => app.commands.notifyCommandChanged();
+    const notify = () => {
+      app.commands.notifyCommandChanged();
+      document.querySelectorAll<HTMLSelectElement>('select.nbcheck-models').forEach(fill);
+    };
+
+    // Dropdown under the Model field of NBI → Settings; NBI itself has only a text input there.
+    const fill = (select: HTMLSelectElement) => {
+      const input = select.previousElementSibling as HTMLInputElement;
+      const labels = models.length ? ['— vyberte model —', ...models] : [status || 'Seznam modelů není k dispozici'];
+      select.replaceChildren(...labels.map((label, i) => new Option(label, models.length && i ? label : '')));
+      select.disabled = !models.length;
+      select.value = models.includes(input.value) ? input.value : '';
+    };
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    new MutationObserver(() => {
+      for (const input of document.querySelectorAll<HTMLInputElement>('input[placeholder^="Model ("]:not([data-nbcheck])')) {
+        if (!MODEL_FIELD.includes(input.placeholder)) {
+          continue;
+        }
+        input.dataset.nbcheck = '1';
+        const select = document.createElement('select');
+        select.className = 'jp-mod-styled nbcheck-models';
+        select.title = 'Modely Gemini dostupné pro váš API klíč (po uložení klíče otevřete nastavení znovu)';
+        select.onchange = () => {
+          if (select.value) {
+            // React-controlled input: native setter + input event, so NBI's onChange sees it.
+            setValue.call(input, select.value);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        };
+        input.after(select);
+        fill(select);
+        if (!models.length && status !== LOADING) {
+          void loadModels(); // e.g. key saved since the last attempt
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
 
     // Gemini models available for the student's key; the menu shows them in slots (see schema/plugin.json).
     const loadModels = async () => {
       models = [];
-      status = 'Načítám seznam modelů…';
+      status = LOADING;
       notify();
       try {
         const res = await request({ method: 'GET' });
