@@ -22,7 +22,7 @@ Ověřeno s TLJH 2.0.0, JupyterLab 4.6.6, google-genai 3.6.1.
 
 ```bash
 sudo git clone https://github.com/robert-marik/nb_grader /opt/nb_grader
-sudo /opt/tljh/user/bin/pip install nbcheck-0.8.0-py3-none-any.whl markdown
+sudo /opt/tljh/user/bin/pip install nbcheck-0.8.1-py3-none-any.whl markdown
 ```
 
 Wheel je příloha [GitHub release](https://github.com/robert-marik/nb_grader/releases), nebo ho sestavte
@@ -53,7 +53,7 @@ oddíl 8). Sdílené kopie jsou v `~/sdilene/<název>-<32 hex>/` (symlink do `/s
 ## Zveřejnění jako GitHub gist
 
 - **MENDELU → Zveřejnit jako gist…**: uloží notebook (i s neuloženými změnami) jako gist pod účtem uživatele a ukáže
-  odkaz (náhled i na nbviewer.org/gist/<id>). Poprvé se volí veřejný / tajný gist (najde ho jen ten, kdo má odkaz).
+  odkaz (náhled i na nbviewer.org/gist/<id>). Poprvé se volí tajný (výchozí, najde ho jen ten, kdo má odkaz) nebo veřejný gist.
   Znovu = aktualizace téhož gistu (metadata `gist: {id, soubor, verejny}`). Má-li notebook jiné jméno než soubor
   v gistu (přejmenovaný, zkopírovaný), zeptá se: Aktualizovat, nebo Nový gist. Do gistu nejdou metadata `gist`
   a `verejne`; cizí gist (stažená kopie) se neaktualizuje, vznikne nový.
@@ -109,7 +109,7 @@ Stačí kdekoli s node ≥ 20:
 ```bash
 cd jupyterhub
 python3 -m venv /tmp/nbb && . /tmp/nbb/bin/activate && pip install jupyterlab==4.6.6 build
-jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.8.0-py3-none-any.whl
+jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.8.1-py3-none-any.whl
 ```
 
 ## Soubory

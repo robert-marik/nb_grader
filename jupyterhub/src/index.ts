@@ -604,14 +604,31 @@ const plugin: JupyterFrontEndPlugin<void> = {
             }
           }
           if (!id) {
-            const check = document.createElement('label');
-            check.style.cssText = 'display:flex;gap:8px;align-items:center;max-width:36em';
-            const box = document.createElement('input');
-            box.type = 'checkbox';
-            check.append(box, 'Veřejný gist: uvidí ho každý na vašem profilu GitHubu. Jinak ho najde jen ten, kdo má odkaz.');
+            // radios inside a wrapper: the dialog lays out its body node itself, so the rows must be its children
+            const form = document.createElement('div');
+            form.style.maxWidth = '36em';
+            const radio = (label: string, note: string, checked: boolean) => {
+              const row = document.createElement('label');
+              row.style.cssText = 'display:flex;gap:8px;align-items:flex-start;margin-bottom:12px;cursor:pointer';
+              const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'nbcheck-gist', checked });
+              input.style.cssText = 'appearance:auto;flex:none;width:16px;height:16px;margin:3px 0 0;accent-color:var(--jp-brand-color1)';
+              const text = document.createElement('span');
+              text.append(Object.assign(document.createElement('b'), { textContent: label }), document.createElement('br'), note);
+              row.append(input, text);
+              form.append(row);
+              return input;
+            };
+            radio('Tajný gist', 'Najde ho jen ten, kdo má odkaz. Na vašem profilu GitHubu není vidět.', true);
+            const box = radio('Veřejný gist', 'Uvidí ho každý na vašem profilu GitHubu a ve vyhledávání.', false);
+            form.append(
+              Object.assign(document.createElement('p'), {
+                textContent: 'Veřejný gist už nejde změnit zpět na tajný.',
+                style: 'color:var(--jp-ui-font-color2);margin:0'
+              })
+            );
             const res = await showDialog({
               title: 'Zveřejnit jako gist',
-              body: new Widget({ node: check }),
+              body: new Widget({ node: form }),
               buttons: [Dialog.cancelButton({ label: 'Zrušit' }), Dialog.okButton({ label: 'Zveřejnit' })]
             });
             if (!res.button.accept) {
