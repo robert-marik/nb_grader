@@ -1,9 +1,18 @@
 import { JupyterFrontEnd, JupyterFrontEndPlugin } from '@jupyterlab/application';
-import { ICommandPalette, MainAreaWidget } from '@jupyterlab/apputils';
+import {
+  Clipboard,
+  Dialog,
+  ICommandPalette,
+  MainAreaWidget,
+  Notification,
+  showDialog,
+  showErrorMessage
+} from '@jupyterlab/apputils';
 import { PageConfig, URLExt } from '@jupyterlab/coreutils';
 import { INotebookTracker } from '@jupyterlab/notebook';
 import { IRenderMimeRegistry } from '@jupyterlab/rendermime';
 import { ServerConnection } from '@jupyterlab/services';
+import { Widget } from '@lumino/widgets';
 
 const CMD = 'nbcheck:check'; // args {slot?: number}: slot = index into the model list, none = default model
 const RELOAD = 'nbcheck:reload-models';
@@ -16,6 +25,46 @@ async function request(init: RequestInit): Promise<{ ok: boolean; text: string }
   const settings = ServerConnection.makeSettings();
   const res = await ServerConnection.makeRequest(URLExt.join(settings.baseUrl, 'nbcheck'), init, settings);
   return { ok: res.ok, text: await res.text() };
+}
+
+// Notebook metadata shown by the tljh service verejne.py: title, authors [{name}], keywords [str].
+type Meta = { title: string; authors: string; keywords: string }; // authors, keywords: comma separated
+
+const names = (value: unknown): string =>
+  (Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [])
+    .map(v => String(v && typeof v === 'object' ? (v as { name?: string }).name ?? '' : v).trim())
+    .filter(Boolean)
+    .join(', ');
+const split = (text: string) => text.split(',').map(s => s.trim()).filter(Boolean);
+
+class MetaForm extends Widget implements Dialog.IBodyWidget<Meta> {
+  private inputs: Record<keyof Meta, HTMLInputElement>;
+  constructor(meta: Meta) {
+    super();
+    const fields: [keyof Meta, string, string][] = [
+      ['title', 'Název', 'Logistický růst'],
+      ['authors', 'Autoři (oddělte čárkou)', 'Jan Novák, Eva Dvořáková'],
+      ['keywords', 'Klíčová slova (oddělte čárkou)', 'ODE, ekologie']
+    ];
+    this.inputs = {} as Record<keyof Meta, HTMLInputElement>;
+    for (const [key, label, example] of fields) {
+      const row = document.createElement('label');
+      row.style.cssText = 'display:block;margin-bottom:12px';
+      const input = document.createElement('input');
+      input.className = 'jp-mod-styled';
+      input.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-top:4px';
+      input.placeholder = `např. ${example}`;
+      input.value = meta[key];
+      row.append(label, input);
+      this.node.append(row);
+      this.inputs[key] = input;
+    }
+    this.node.style.minWidth = '28em';
+  }
+  getValue(): Meta {
+    const v = (k: keyof Meta) => this.inputs[k].value.trim();
+    return { title: v('title'), authors: v('authors'), keywords: v('keywords') };
+  }
 }
 
 const plugin: JupyterFrontEndPlugin<void> = {
@@ -145,18 +194,134 @@ const plugin: JupyterFrontEndPlugin<void> = {
       execute: loadModels
     });
 
-    palette?.addItem({ command: CMD, category: 'Kontrola' });
-    palette?.addItem({ command: RELOAD, category: 'Kontrola' });
+    palette?.addItem({ command: CMD, category: 'MENDELU' });
+    palette?.addItem({ command: RELOAD, category: 'MENDELU' });
     void loadModels();
 
-    // Public notebooks service of the hub (tljh verejne.py): list in File menu, and the button below.
+    // Public notebooks service of the hub (tljh verejne.py): list, sharing by link, metadata; menu MENDELU.
     const PUBLIC = PageConfig.getOption('hubPrefix').replace(/hub\/$/, '') + 'services/verejne/';
     app.commands.addCommand('nbcheck:public', {
       label: 'Zveřejněné notebooky',
       caption: 'Seznam notebooků zveřejněných na tomto hubu (otevře se v nové záložce)',
       execute: () => window.open(PUBLIC, '_blank')
     });
-    palette?.addItem({ command: 'nbcheck:public', category: 'Kontrola' });
+    palette?.addItem({ command: 'nbcheck:public', category: 'MENDELU' });
+
+    // Title, authors and keywords without editing JSON (shown on the public page and in the list).
+    const editMeta = async (): Promise<boolean> => {
+      const panel = tracker.currentWidget;
+      if (!panel?.model) {
+        return false;
+      }
+      const model = panel.model;
+      const res = await showDialog({
+        title: 'Vlastnosti notebooku',
+        body: new MetaForm({
+          title: String(model.getMetadata('title') ?? ''),
+          authors: names(model.getMetadata('authors')),
+          keywords: names(model.getMetadata('keywords'))
+        }),
+        focusNodeSelector: 'input',
+        buttons: [Dialog.cancelButton({ label: 'Zrušit' }), Dialog.okButton({ label: 'Uložit' })]
+      });
+      if (!res.button.accept || !res.value) {
+        return false;
+      }
+      const { title, authors, keywords } = res.value;
+      const set = (key: string, value: unknown, empty: boolean) =>
+        empty ? model.deleteMetadata(key) : model.setMetadata(key, value as any);
+      set('title', title, !title);
+      set('authors', split(authors).map(name => ({ name })), !split(authors).length);
+      set('keywords', split(keywords), !split(keywords).length);
+      await panel.context.save();
+      return true;
+    };
+    app.commands.addCommand('nbcheck:metadata', {
+      label: 'Vlastnosti notebooku…',
+      caption: 'Název, autoři a klíčová slova zveřejněného notebooku (bez úprav JSONu)',
+      isEnabled: () => tracker.currentWidget !== null,
+      execute: editMeta
+    });
+    palette?.addItem({ command: 'nbcheck:metadata', category: 'MENDELU' });
+
+    // Sharing by link only (verejne.py): ~/odkazem -> /srv/verejne/odkazem/<user> (0711, nobody can list it),
+    // notebook in odkazem/<32 hex>/ is served, but never listed. In ~/verejne it is public and listed.
+    const seg = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+    const TOKEN_DIR = /^odkazem\/[0-9a-f]{32}\//;
+    app.commands.addCommand('nbcheck:share-link', {
+      label: 'Sdílet odkazem…',
+      caption: 'Odkaz a QR kód na notebook bez přihlášení; mimo složku verejne není v seznamu zveřejněných',
+      isEnabled: () => tracker.currentWidget !== null,
+      execute: async () => {
+        const panel = tracker.currentWidget;
+        if (!panel) {
+          return;
+        }
+        let path = panel.context.path;
+        let note = panel.context.model.dirty ? 'Notebook má neuložené změny. Stránka ukazuje uloženou verzi.' : '';
+        let rel: string;
+        let copied = false;
+        if (path.startsWith('verejne/')) {
+          rel = path.slice('verejne/'.length);
+          note = `Notebook je ve složce verejne, je tedy i v seznamu zveřejněných. ${note}`;
+        } else if (TOKEN_DIR.test(path)) {
+          rel = `odkazem/${PageConfig.getOption('hubUser')}/${path.slice('odkazem/'.length)}`;
+        } else {
+          // metadata first: they go into the copy (and stay in the original too)
+          if (!(await editMeta())) {
+            return;
+          }
+          const dir = `odkazem/${crypto.randomUUID().replace(/-/g, '')}`;
+          path = `${dir}/${path.split('/').pop()}`;
+          try {
+            const contents = app.serviceManager.contents;
+            await contents.save(dir, { type: 'directory' });
+            // current state, including unsaved changes
+            await contents.save(path, { type: 'notebook', format: 'json', content: panel.context.model.toJSON() });
+          } catch (err) {
+            await showErrorMessage(
+              'Sdílení odkazem není dostupné',
+              `Kopii se nepodařilo uložit do ~/${dir}. Sdílení odkazem pro váš účet nejspíš nepovolil správce hubu.\n\n${err}`
+            );
+            return;
+          }
+          rel = `odkazem/${PageConfig.getOption('hubUser')}/${path.slice('odkazem/'.length)}`;
+          copied = true;
+          note = `Zkopírováno do ~/${path}. Změny dělejte v této kopii, sdílení dalšího originálu vytvoří nový odkaz. Zrušení sdílení: smazat složku ~/${dir}.`;
+        }
+        const url = new URL(PUBLIC + seg(rel), location.href).href;
+        const body = document.createElement('div');
+        const link = document.createElement('input');
+        link.className = 'jp-mod-styled';
+        link.readOnly = true;
+        link.value = url;
+        link.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-bottom:12px';
+        link.onfocus = () => link.select();
+        const text = document.createElement('p');
+        text.textContent = `Kdo má odkaz, uvidí notebook i bez přihlášení. QR kód je na stránce (tlačítko QR kód). ${note}`;
+        body.append(link, text);
+        body.style.maxWidth = '36em';
+        const res = await showDialog({
+          title: 'Odkaz na notebook',
+          body: new Widget({ node: body }),
+          buttons: [
+            Dialog.cancelButton({ label: 'Zavřít' }),
+            ...(copied ? [] : [Dialog.createButton({ label: 'Vlastnosti…' })]),
+            Dialog.createButton({ label: 'Kopírovat' }),
+            Dialog.okButton({ label: 'Otevřít' })
+          ]
+        });
+        if (res.button.label === 'Kopírovat') {
+          Clipboard.copyToSystem(url);
+          Notification.success('Odkaz je ve schránce.', { autoClose: 3000 });
+        } else if (res.button.label === 'Vlastnosti…') {
+          await editMeta();
+        } else if (res.button.accept) {
+          window.open(url, '_blank');
+        }
+      }
+    });
+    palette?.addItem({ command: 'nbcheck:share-link', category: 'MENDELU' });
 
     // lab?nbopen=<hub root>services/verejne/raw/X.ipynb (button on a public notebook, see tljh verejne.py):
     // copy the notebook into the user's current folder and open it. Only that service, same origin.

@@ -1,11 +1,11 @@
 {
-  "title": "Kontrola notebooku",
-  "description": "Kde je příkaz Zkontrolovat notebook pro předmět DMP. Položky modelů jsou sloty 0-19 v pořadí nabídky.",
+  "title": "MENDELU",
+  "description": "Menu MENDELU: kontrola notebooku, vlastnosti, sdílení odkazem, zveřejněné notebooky. Položky modelů jsou sloty 0-19 v pořadí nabídky.",
   "jupyter.lab.menus": {
     "main": [
       {
         "id": "jp-mainmenu-nbcheck",
-        "label": "Kontrola",
+        "label": "MENDELU",
         "rank": 80,
         "items": [
           {
@@ -164,15 +164,22 @@
                 }
               ]
             }
-          }
-        ]
-      },
-      {
-        "id": "jp-mainmenu-file",
-        "items": [
+          },
+          {
+            "type": "separator",
+            "rank": 200
+          },
+          {
+            "command": "nbcheck:metadata",
+            "rank": 210
+          },
+          {
+            "command": "nbcheck:share-link",
+            "rank": 220
+          },
           {
             "command": "nbcheck:public",
-            "rank": 100
+            "rank": 230
           }
         ]
       }
@@ -182,6 +189,16 @@
         "command": "nbcheck:check",
         "selector": ".jp-Notebook",
         "rank": 100
+      },
+      {
+        "command": "nbcheck:metadata",
+        "selector": ".jp-Notebook",
+        "rank": 101
+      },
+      {
+        "command": "nbcheck:share-link",
+        "selector": ".jp-Notebook",
+        "rank": 102
       }
     ]
   },

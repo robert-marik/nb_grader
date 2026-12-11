@@ -1,6 +1,6 @@
 # Kontrola notebooku přímo v JupyterHubu (TLJH)
 
-Rozšíření JupyterLabu `nbcheck` přidá do menu **Kontrola** podmenu **Zkontrolovat notebook pro předmět DMP**
+Rozšíření JupyterLabu `nbcheck` přidá do menu **MENDELU** podmenu **Zkontrolovat notebook pro předmět DMP**
 se seznamem modelů Gemini, které jsou právě dostupné pro klíč studenta. Nejnovější jsou nahoře, model
 předvolený v NBI je označený „(výchozí)“. Student tak může zkusit nejlepší model, na který dosáhne.
 Zvolený model pošle otevřený notebook, i neuložený, skriptu, který určí admin. Výsledek se zobrazí v panelu
@@ -22,7 +22,7 @@ Ověřeno s TLJH 2.0.0, JupyterLab 4.6.6, google-genai 3.6.1.
 
 ```bash
 sudo git clone https://github.com/robert-marik/nb_grader /opt/nb_grader
-sudo /opt/tljh/user/bin/pip install nbcheck-0.5.0-py3-none-any.whl markdown
+sudo /opt/tljh/user/bin/pip install nbcheck-0.6.0-py3-none-any.whl markdown
 ```
 
 Wheel je příloha [GitHub release](https://github.com/robert-marik/nb_grader/releases), nebo ho sestavte
@@ -39,14 +39,19 @@ skript se spouští při každé kontrole znovu. Nový wheel je potřeba jen př
 
 Rozšíření podporuje službu hubu `/services/verejne/` (`verejne.py` v konfiguraci TLJH). Ta zveřejňuje notebooky
 ze `/srv/verejne`.
-- **File → Zveřejněné notebooky** otevře jejich seznam v nové záložce.
+- **MENDELU → Zveřejněné notebooky** otevře jejich seznam v nové záložce.
+- **MENDELU → Vlastnosti notebooku…** vyplní název, autory a klíčová slova do metadat notebooku
+  (`title`, `authors: [{name}]`, `keywords: [str]`), bez ruční úpravy JSONu. Služba je ukazuje na stránce a v seznamu.
+- **MENDELU → Sdílet odkazem…** ukáže odkaz na notebook ve `~/verejne` nebo `~/odkazem/<kód>/`. Jiný notebook
+  nejdřív zkopíruje do nové `~/odkazem/<32 hex>/` (sdílení jen odkazem, mimo seznam; složky zakládá správce,
+  viz NAVOD.md v konfiguraci TLJH, oddíl 8).
 - `lab?nbopen=<hub>/services/verejne/raw/X.ipynb` zkopíruje notebook do aktuální složky a otevře ho.
   Na tuto adresu vede tlačítko „Otevřít v mém Jupyteru“ na zveřejněné stránce.
   Jiné adresy rozšíření ignoruje. Bez služby se položka v menu ukáže, ale seznam vrátí 404.
 
 ## Kde se příkaz zobrazuje
 
-Ve výchozím stavu je výběr modelu v menu **Kontrola**. Kontrolu výchozím modelem spustí také paleta příkazů
+Ve výchozím stavu je výběr modelu v menu **MENDELU**. Kontrolu výchozím modelem spustí také paleta příkazů
 (Ctrl+Shift+C) a kontextové menu notebooku (pravé tlačítko). Tlačítko **Kontrola DMP** v liště notebooku,
 rovněž s výchozím modelem, je vypnuté, aby nepřekáželo, když se hub používá i na jinou práci.
 Admin to přepne pro všechny v `/opt/tljh/user/share/jupyter/lab/settings/overrides.json`.
@@ -63,7 +68,7 @@ Soubor vytvořte, pokud neexistuje. Změna se projeví po *Stop All*.
 }
 ```
 
-První položka zapne tlačítko, druhá schová menu Kontrola. Použijte jen to, co chcete změnit.
+První položka zapne tlačítko, druhá schová menu MENDELU (i s položkami ke zveřejňování). Použijte jen to, co chcete změnit.
 
 ## Vlastní skript
 
@@ -91,7 +96,7 @@ Stačí kdekoli s node ≥ 20:
 ```bash
 cd jupyterhub
 python3 -m venv /tmp/nbb && . /tmp/nbb/bin/activate && pip install jupyterlab==4.6.6 build
-jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.5.0-py3-none-any.whl
+jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.6.0-py3-none-any.whl
 ```
 
 ## Soubory
