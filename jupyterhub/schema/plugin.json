@@ -1,6 +1,6 @@
 {
   "title": "MENDELU",
-  "description": "Menu MENDELU: kontrola notebooku, vlastnosti, sdílení, zveřejněné notebooky. Položky modelů jsou sloty 0-19 v pořadí nabídky.",
+  "description": "Menu MENDELU: kontrola notebooku, vlastnosti, sdílení, zveřejněné notebooky, gist. Položky modelů jsou sloty 0-19 v pořadí nabídky.",
   "jupyter.lab.menus": {
     "main": [
       {
@@ -188,6 +188,18 @@
           {
             "command": "nbcheck:public",
             "rank": 250
+          },
+          {
+            "type": "separator",
+            "rank": 255
+          },
+          {
+            "command": "nbcheck:gist",
+            "rank": 260
+          },
+          {
+            "command": "nbcheck:gist-token",
+            "rank": 270
           }
         ]
       }
@@ -207,6 +219,11 @@
         "command": "nbcheck:share",
         "selector": ".jp-Notebook",
         "rank": 102
+      },
+      {
+        "command": "nbcheck:gist",
+        "selector": ".jp-Notebook",
+        "rank": 103
       }
     ]
   },

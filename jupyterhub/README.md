@@ -22,7 +22,7 @@ Ověřeno s TLJH 2.0.0, JupyterLab 4.6.6, google-genai 3.6.1.
 
 ```bash
 sudo git clone https://github.com/robert-marik/nb_grader /opt/nb_grader
-sudo /opt/tljh/user/bin/pip install nbcheck-0.7.1-py3-none-any.whl markdown
+sudo /opt/tljh/user/bin/pip install nbcheck-0.8.0-py3-none-any.whl markdown
 ```
 
 Wheel je příloha [GitHub release](https://github.com/robert-marik/nb_grader/releases), nebo ho sestavte
@@ -49,6 +49,18 @@ oddíl 8). Sdílené kopie jsou v `~/sdilene/<název>-<32 hex>/` (symlink do `/s
 - `lab?nbopen=<hub>/services/verejne/raw/X.ipynb` zkopíruje notebook do aktuální složky a otevře ho.
   Na tuto adresu vede tlačítko „Otevřít v mém Jupyteru“ na zveřejněné stránce.
   Jiné adresy rozšíření ignoruje. Bez služby se položky v menu ukážou, ale nefungují.
+
+## Zveřejnění jako GitHub gist
+
+- **MENDELU → Zveřejnit jako gist…**: uloží notebook (i s neuloženými změnami) jako gist pod účtem uživatele a ukáže
+  odkaz (náhled i na nbviewer.org/gist/<id>). Poprvé se volí veřejný / tajný gist (najde ho jen ten, kdo má odkaz).
+  Znovu = aktualizace téhož gistu (metadata `gist: {id, soubor, verejny}`). Má-li notebook jiné jméno než soubor
+  v gistu (přejmenovaný, zkopírovaný), zeptá se: Aktualizovat, nebo Nový gist. Do gistu nejdou metadata `gist`
+  a `verejne`; cizí gist (stažená kopie) se neaktualizuje, vznikne nový.
+- **MENDELU → GitHub token…**: každý uživatel vloží svůj token s oprávněním `gist` (classic token, odkaz v dialogu;
+  prázdné = smazat). Token ověří GitHub a uloží se na serveru do `~/.config/nbcheck/github-token` (600), do prohlížeče
+  ani do notebooku se nedostane. Bez tokenu se dialog ukáže sám při prvním zveřejnění. Server musí mít přístup
+  na api.github.com.
 
 ## Kde se příkaz zobrazuje
 
@@ -97,7 +109,7 @@ Stačí kdekoli s node ≥ 20:
 ```bash
 cd jupyterhub
 python3 -m venv /tmp/nbb && . /tmp/nbb/bin/activate && pip install jupyterlab==4.6.6 build
-jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.7.1-py3-none-any.whl
+jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.8.0-py3-none-any.whl
 ```
 
 ## Soubory
@@ -105,5 +117,6 @@ jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.
 - `src/index.ts` – příkaz a panel s reportem
 - `schema/plugin.json` – kde se příkaz zobrazuje (menu, kontextové menu, tlačítko v liště). Podmenu má
   20 pevných položek (`slot` 0–19), které se naplní názvy modelů. Nepoužité jsou skryté.
-- `nbcheck/__init__.py` – serverová část: `POST /nbcheck` spustí skript (`python nbcheck/__init__.py` = self-test)
+- `nbcheck/__init__.py` – serverová část: `POST /nbcheck` spustí skript, `/nbcheck/gist` gisty
+  (`python nbcheck/__init__.py` = self-test, Python ≥ 3.11)
 - `check.py` – výchozí skript nad `grader/`

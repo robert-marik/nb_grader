@@ -5,16 +5,24 @@ NBCHECK_MODEL = model chosen in the menu (empty = default); stdout = Markdown re
 exit code != 0 -> stderr is shown to the user as the error.
 GET /nbcheck runs `command --models`: stdout = {"models": [...], "default": "..."} for the menu.
 Runs as the user, like the rest of their Jupyter server.
+
+/nbcheck/gist publishes a notebook as a GitHub gist with the user's own token (scope gist), kept in
+~/.config/nbcheck/github-token (0600) and never sent to the browser:
+GET -> {"login": str|null}; PUT {"token"} -> verifies and saves it ("" deletes it), {"login"};
+POST {"notebook", "name", "public", "id"?, "old"?} -> {"id", "url", "public"}: creates a gist, or with "id" updates
+it (file "old" renamed to "name"); a gist that no longer exists (404) is created anew.
 """
 
 import asyncio
 import json
 import os
 import sys
+from pathlib import Path
 
 from jupyter_server.base.handlers import APIHandler
 from jupyter_server.utils import url_path_join
 from tornado import web
+from tornado.httpclient import AsyncHTTPClient, HTTPClientError
 from traitlets import Int, List, Unicode
 from traitlets.config import Configurable
 
@@ -72,6 +80,84 @@ class CheckHandler(APIHandler):
         await self._respond([], json.dumps(body.get("notebook")).encode(), env)
 
 
+TOKEN = Path.home() / ".config" / "nbcheck" / "github-token"
+
+
+async def github(method, path, token, body=None):
+    """GitHub REST call -> (status, JSON); 599 = no connection."""
+    try:
+        res = await AsyncHTTPClient().fetch(
+            "https://api.github.com" + path, method=method, raise_error=False, request_timeout=60,
+            body=None if body is None else json.dumps(body),
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                     "User-Agent": "nbcheck", "X-GitHub-Api-Version": "2022-11-28"})
+    except (OSError, HTTPClientError) as exc:
+        return 599, {"message": str(exc)}
+    try:
+        return res.code, json.loads(res.body or b"{}")
+    except ValueError:
+        return res.code, {"message": res.body.decode(errors="replace")[:500]}
+
+
+async def publish(token, name, body, call=github):
+    """Update gist body["id"] (its file body["old"] becomes name), or create one if there is none (any more)."""
+    content = json.dumps(body.get("notebook"), ensure_ascii=False, indent=1)
+    gid = str(body.get("id") or "")
+    status, data = 404, {}
+    if gid.isalnum():
+        old = str(body.get("old") or name)
+        status, data = await call("PATCH", f"/gists/{gid}", token, {"files": {old: {"filename": name, "content": content}}})
+    if status == 404:  # new, deleted on GitHub, or someone else's (a downloaded copy)
+        status, data = await call("POST", "/gists", token, {"public": bool(body.get("public")), "files": {name: {"content": content}}})
+    return status, data
+
+
+class GistHandler(APIHandler):
+    def _token(self):
+        return TOKEN.read_text().strip() if TOKEN.exists() else ""
+
+    def _fail(self, status, data):
+        msg = {401: "GitHub token je neplatný nebo prošlý. Zadejte nový (MENDELU → GitHub token…).",
+               403: "GitHub odmítl požadavek (token bez oprávnění gist, nebo limit). ",
+               599: "Nelze se spojit s GitHubem. "}.get(status, f"GitHub vrátil chybu {status}. ")
+        self.set_status(400 if status == 401 else 502)
+        self.finish({"message": msg + (data.get("message") or "" if status != 401 else "")})
+
+    @web.authenticated
+    async def get(self):
+        token = self._token()
+        status, data = await github("GET", "/user", token) if token else (401, {})
+        self.finish({"login": data.get("login") if status == 200 else None})
+
+    @web.authenticated
+    async def put(self):
+        token = str((self.get_json_body() or {}).get("token") or "").strip()
+        if not token:
+            TOKEN.unlink(missing_ok=True)
+            return self.finish({"login": None})
+        status, data = await github("GET", "/user", token)
+        if status != 200:
+            return self._fail(status, data)
+        TOKEN.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(TOKEN, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(token)
+        TOKEN.chmod(0o600)  # an older file may have had other permissions
+        self.finish({"login": data.get("login")})
+
+    @web.authenticated
+    async def post(self):
+        body = self.get_json_body() or {}
+        token, name = self._token(), str(body.get("name") or "notebook.ipynb")
+        if not token:
+            self.set_status(400)
+            return self.finish({"message": "Chybí GitHub token (MENDELU → GitHub token…)."})
+        status, data = await publish(token, name, body)
+        if status not in (200, 201):
+            return self._fail(status, data)
+        self.finish({"id": data["id"], "url": data["html_url"], "public": data["public"]})
+
+
 def _jupyter_labextension_paths():
     return [{"src": "labextension", "dest": "nbcheck"}]
 
@@ -82,7 +168,7 @@ def _jupyter_server_extension_points():
 
 def _load_jupyter_server_extension(app):
     route = url_path_join(app.web_app.settings["base_url"], "nbcheck")
-    app.web_app.add_handlers(".*$", [(route, CheckHandler)])
+    app.web_app.add_handlers(".*$", [(route, CheckHandler), (url_path_join(route, "gist"), GistHandler)])
 
 
 if __name__ == "__main__":
@@ -94,4 +180,20 @@ if __name__ == "__main__":
     assert bad[0] == 1 and bad[2].strip() == "chyba", bad
     slow = asyncio.run(run([py, "-c", "import time; time.sleep(5)"], 1, b"", {}))
     assert slow[0] == 1 and "nedoběhla" in slow[2], slow
+    calls = []
+
+    async def fake(method, path, token, body=None):
+        calls.append((method, path, body))
+        return (404, {}) if path == "/gists/cizi" else (200, {"id": "g1", "html_url": "u", "public": False})
+
+    nb = {"cells": [], "metadata": {}}
+    asyncio.run(publish("t", "a.ipynb", {"notebook": nb, "public": True}, fake))
+    assert calls[-1][:2] == ("POST", "/gists") and calls[-1][2]["public"] is True, calls
+    asyncio.run(publish("t", "b.ipynb", {"notebook": nb, "id": "g1", "old": "a.ipynb"}, fake))
+    assert calls[-1][:2] == ("PATCH", "/gists/g1") and calls[-1][2]["files"]["a.ipynb"]["filename"] == "b.ipynb", calls
+    calls.clear()
+    asyncio.run(publish("t", "a.ipynb", {"notebook": nb, "id": "cizi"}, fake))
+    assert [c[0] for c in calls] == ["PATCH", "POST"], calls  # not mine -> new gist
+    asyncio.run(publish("t", "a.ipynb", {"notebook": nb, "id": "../user"}, fake))
+    assert calls[-1][1] == "/gists", calls  # no path tricks in the id
     print("OK")
