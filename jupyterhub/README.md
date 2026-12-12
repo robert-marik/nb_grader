@@ -22,7 +22,7 @@ Ověřeno s TLJH 2.0.0, JupyterLab 4.6.6, google-genai 3.6.1.
 
 ```bash
 sudo git clone https://github.com/robert-marik/nb_grader /opt/nb_grader
-sudo /opt/tljh/user/bin/pip install nbcheck-0.11.0-py3-none-any.whl markdown
+sudo /opt/tljh/user/bin/pip install nbcheck-0.12.0-py3-none-any.whl markdown
 ```
 
 Wheel je příloha [GitHub release](https://github.com/robert-marik/nb_grader/releases), nebo ho sestavte
@@ -62,6 +62,9 @@ pozná, kdo volá. Třídy (učitelé, studenti, úkoly), archiv verzí a e-mail
   (kopie do `~/odevzdani/…`), Porovnat s předchozí (nbdime, `pip install nbdime`), Otevřít k hodnocení, Uznat bez komentářů.
 - **MENDELU → Vložit komentář učitele**: pod aktivní buňku markdown buňka ve žlutém rámečku
   (`<div class="alert alert-warning">`, styl z JupyterLabu, platí i v nbdime a na stránce verejne.py) s `💬 **jméno:**`.
+  V Labu má celá buňka s komentářem žluté pozadí (třída `nbcheck-komentar`), i v režimu úprav.
+- Otevřít jde jen verze na tahu: učitel odevzdanou, student vrácenou, po uznání oba. Po odevzdání, vrácení
+  nebo uznání se kopie z `~/odevzdani/` zavře; znovu odevzdat před vrácením odmítne služba.
 - Lokální kopie verzí mají zamčené buňky (metadata `editable`/`deletable: false`): učitel buňky studenta
   (spouštět je smí), student komentáře (buňky s metadaty `odevzdani.komentar`). Do archivu jdou bez zámků.
 - **MENDELU → Vrátit k přepracování…** / **Uznat jako splněné…**: na verzi otevřené k hodnocení (metadata
@@ -126,7 +129,7 @@ Stačí kdekoli s node ≥ 20:
 ```bash
 cd jupyterhub
 python3 -m venv /tmp/nbb && . /tmp/nbb/bin/activate && pip install jupyterlab==4.6.6 build
-jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.11.0-py3-none-any.whl
+jlpm install && jlpm build && python -m build --wheel      # → dist/nbcheck-0.12.0-py3-none-any.whl
 ```
 
 ## Soubory

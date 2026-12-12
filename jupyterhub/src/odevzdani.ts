@@ -68,6 +68,14 @@ export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palet
     })
     .catch(() => undefined); // service down: no teacher items
 
+  // the whole comment cell yellow, also while it is being written (the alert box shows only once rendered)
+  document.head.append(el('style', '.nbcheck-komentar { background: var(--jp-warn-color3); border-left: 4px solid var(--jp-warn-color1); }'));
+  tracker.widgetAdded.connect((_, panel) => {
+    const mark = () => panel.content.widgets.forEach(c => c.toggleClass('nbcheck-komentar', isComment(c.model)));
+    void panel.context.ready.then(mark);
+    panel.content.modelContentChanged.connect(mark); // cell added, deleted, metadata changed
+  });
+
   const mkdirs = async (path: string) => {
     let dir = '';
     for (const part of path.split('/')) {
@@ -152,6 +160,9 @@ export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palet
         const notebook = clean(panel.model.toJSON()); // current state, including unsaved changes
         const z: Zaznam = await api('akce', {}, { trida, ukol, akce: 'odevzdat', notebook, komentar: res.komentar });
         await panel.context.save();
+        if (panel.context.path.startsWith('odevzdani/')) {
+          panel.dispose(); // a returned version: no edits until the teacher returns it again
+        }
         Notification.success(`Odevzdáno (${ukol}, verze ${z.n}). Učitelům i vám přišel e-mail.`, { autoClose: 6000 });
       } catch (err) {
         await showErrorMessage('Odevzdání se nepovedlo', (err as Error).message);
@@ -204,6 +215,7 @@ export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palet
     try {
       await panel.context.save();
       const z: Zaznam = await api('akce', {}, { trida: m.trida, ukol: m.ukol, student: m.student, akce, notebook: clean(panel.model.toJSON()), komentar: res.komentar });
+      panel.dispose(); // handled: no edits until the student submits again
       Notification.success(`${STAV[z.akce]} (verze ${z.n}), studentovi přišel e-mail.`, { autoClose: 6000 });
     } catch (err) {
       await showErrorMessage('Akce se nepovedla', (err as Error).message);
@@ -302,6 +314,13 @@ export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palet
           );
           nodes.push(p);
         }
+        // open only on your turn (teacher: submitted, student: returned) or when accepted; nbdime diffs always
+        const ucitel = t.role === 'ucitel';
+        const naTahu = last?.akce === 'splneno' || last?.akce === (ucitel ? 'odevzdano' : 'vraceno');
+        if (!naTahu) {
+          nodes.push(el('p', ucitel ? 'Vráceno studentovi. Otevřít půjde, až ho znovu odevzdá.'
+            : 'Odevzdáno, čeká na učitele. Otevřít a upravit půjde, až ho učitel vrátí.', 'color:var(--jp-ui-font-color2)'));
+        }
         const tab = table(['Verze', 'Stav', 'Kdo', 'Kdy', 'Komentář', '']);
         verze.forEach((z, i) => {
           const tr = el('tr');
@@ -314,12 +333,12 @@ export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palet
           tr.append(el('td', z.komentar, CELL + ';white-space:pre-wrap;max-width:30em'));
           const actions = el('td', '', CELL + ';white-space:nowrap');
           const prev = verze.slice(0, i).reverse().find(v => v.soubor);
-          if (z.soubor) {
+          if (z.soubor && naTahu) {
             actions.append(button('Otevřít', async () => open(await download(t, ukol, student, z))));
-            if (prev) {
-              actions.append(button('Porovnat s předchozí', async () =>
-                diff(await download(t, ukol, student, prev, true), await download(t, ukol, student, z, true))));
-            }
+          }
+          if (z.soubor && prev) {
+            actions.append(button('Porovnat s předchozí', async () =>
+              diff(await download(t, ukol, student, prev, true), await download(t, ukol, student, z, true))));
           }
           tr.append(actions);
           tab.append(tr);
