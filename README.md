@@ -5,7 +5,9 @@ po formální, metodické a strukturní stránce a připraví zpětnou vazbu pro
 Pravidla kontroly jsou v souboru [`skill.md`](skill.md) – posílají se modelu jako systémová instrukce
 a lze je upravovat bez zásahu do kódu.
 
-Kontrola jde spustit i přímo v JupyterHubu (TLJH) z menu **Kontrola** v JupyterLabu: viz [`jupyterhub/`](jupyterhub/README.md).
+Kontrola jde spustit i přímo v JupyterHubu (TLJH) z menu **MENDELU** v JupyterLabu. Rozšíření nbcheck je v repu
+[tljh](https://github.com/robert-marik/tljh/tree/main/nbcheck), zde je jen skript [`jupyterhub/check.py`](jupyterhub/check.py),
+který rozšíření na serveru spouští (`/opt/nb_grader/jupyterhub/check.py`).
 
 ## Spuštění na lokále
 
@@ -53,5 +55,5 @@ Klíč lze zadat i přímo v aplikaci v levém panelu. Přehled všech příkaz�
 - `grader/pdf.py` – export notebooku do PDF (nbconvert + Chromium přes Playwright)
 - `vzory/` – vzorové notebooky splňující všechny body ze `skill.md`; generuje je `scripts/vytvor_vzory.py`
 - `vzory_chybne/` – tytéž notebooky se záměrnými chybami pro testování aplikace; seznam chyb je v `_KLIC_CHYB.md`
-- `jupyterhub/` – rozšíření JupyterLabu pro kontrolu přímo v JupyterHubu
+- `jupyterhub/check.py` – skript kontroly pro rozšíření nbcheck v JupyterHubu (rozšíření je v repu tljh)
 - `requirements.txt` – generovaný z `uv.lock` (`make requirements`) pro prostředí bez uv, např. Streamlit Community Cloud
