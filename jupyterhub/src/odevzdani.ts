@@ -9,7 +9,8 @@ import { button, el } from './ui';
 // Submitting notebooks to the teachers of a class: tljh service odevzdani.py behind /nbcheck/odevzdani/<route>
 // (nbcheck/__init__.py adds this server's hub token). Local copies of versions:
 // ~/odevzdani/<class>/<task>/[<student>/]NNN-<state>.ipynb, never overwritten (they may hold the user's edits);
-// exact archive copies for nbdime in .../porovnani/, overwritten. Notebook metadata odevzdani {trida, ukol, student?, n?}.
+// exact archive copies for nbdime in .../porovnani/, overwritten. Notebook metadata odevzdani {trida, ukol, student?, n?},
+// a teacher's comment cell has cell metadata odevzdani {komentar: <teacher>}.
 
 type Trida = { id: string; nazev: string; role: 'student' | 'ucitel'; ukoly: string[] };
 type Akce = 'odevzdano' | 'vraceno' | 'splneno';
@@ -36,12 +37,36 @@ async function api(route: string, query: Record<string, string | number> = {}, b
 }
 
 const metaOf = (m: unknown): Meta => (m && typeof m === 'object' ? (m as Meta) : {});
+const isComment = (cell: any) => Boolean(cell.metadata?.odevzdani?.komentar);
+
+// Locks (nbformat cell metadata editable/deletable, honoured by JupyterLab) only in local working copies:
+// a teacher can't change the student's cells (can run them), a student can't change the comments.
+// ponytail: a soft lock, anyone editing cell metadata can lift it; the archive and nbdime show any change
+function lock(nb: any, role?: Trida['role']) {
+  for (const cell of nb.cells) {
+    const { editable, deletable, ...rest } = cell.metadata ?? {}; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const locked = role !== undefined && isComment(cell) === (role === 'student');
+    cell.metadata = locked ? { ...rest, editable: false, deletable: false } : rest;
+  }
+  return nb;
+}
+// What goes to the archive: without locks (they depend on who downloads it; nbdime would show them as changes)
+const clean = (nb: any) => lock(nb);
 
 export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palette: ICommandPalette | null) {
   const contents = app.serviceManager.contents;
   const user = PageConfig.getOption('hubUser');
   const current = () => tracker.currentWidget;
   const reviewed = () => Boolean(metaOf(current()?.model?.getMetadata('odevzdani')).student);
+  // teacher items (comment, return, accept) only for teachers of some class; students don't see them at all
+  let ucitel = false;
+  const teacher = () => ucitel;
+  void api('tridy')
+    .then((tridy: Trida[]) => {
+      ucitel = tridy.some(t => t.role === 'ucitel');
+      app.commands.notifyCommandChanged();
+    })
+    .catch(() => undefined); // service down: no teacher items
 
   const mkdirs = async (path: string) => {
     let dir = '';
@@ -65,6 +90,9 @@ export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palet
     if (fresh || !(await exists(path))) {
       const nb = await api('soubor', { trida: t.id, ukol, student, n: z.n });
       nb.metadata = { ...nb.metadata, odevzdani: t.role === 'ucitel' ? { trida: t.id, ukol, student, n: z.n } : { trida: t.id, ukol } };
+      if (!fresh) {
+        lock(nb, t.role);
+      }
       await mkdirs(dir);
       await contents.save(path, { type: 'notebook', format: 'json', content: nb });
     }
@@ -121,7 +149,7 @@ export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palet
         }
         const [trida, ukol] = JSON.parse(res.value);
         panel.model.setMetadata('odevzdani', { trida, ukol });
-        const notebook = panel.model.toJSON(); // current state, including unsaved changes
+        const notebook = clean(panel.model.toJSON()); // current state, including unsaved changes
         const z: Zaznam = await api('akce', {}, { trida, ukol, akce: 'odevzdat', notebook, komentar: res.komentar });
         await panel.context.save();
         Notification.success(`Odevzdáno (${ukol}, verze ${z.n}). Učitelům i vám přišel e-mail.`, { autoClose: 6000 });
@@ -133,8 +161,9 @@ export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palet
 
   app.commands.addCommand('nbcheck:comment', {
     label: 'Vložit komentář učitele',
-    caption: 'Pod aktivní buňku vloží markdown buňku s komentářem (citace se jménem)',
-    isEnabled: () => current() !== null,
+    caption: 'Pod aktivní buňku vloží markdown buňku s komentářem (jen ve verzi otevřené k hodnocení)',
+    isVisible: teacher,
+    isEnabled: reviewed,
     execute: () => {
       const panel = current();
       if (!panel) {
@@ -143,12 +172,15 @@ export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palet
       NotebookActions.insertBelow(panel.content);
       NotebookActions.changeCellType(panel.content, 'markdown');
       const cell = panel.content.activeCell!;
-      const text = `> 💬 **${user}:** `;
-      cell.model.sharedModel.setSource(text);
+      // alert-warning: a yellow box styled by JupyterLab itself (also in nbdime and on verejne.py pages);
+      // blank lines around the text, else Markdown inside the HTML block is not rendered
+      const prefix = `💬 **${user}:** `;
+      cell.model.sharedModel.setSource(`<div class="alert alert-warning">\n\n${prefix}\n\n</div>`);
+      cell.model.setMetadata('odevzdani', { komentar: user }); // locked for the student, see lock()
       panel.content.mode = 'edit';
       // after the editor of the new markdown cell exists, else the cursor stays before the text
       void cell.ready.then(() => requestAnimationFrame(() => {
-        cell.editor?.setCursorPosition({ line: 0, column: text.length });
+        cell.editor?.setCursorPosition({ line: 2, column: prefix.length });
         cell.editor?.focus();
       }));
     }
@@ -171,7 +203,7 @@ export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palet
     }
     try {
       await panel.context.save();
-      const z: Zaznam = await api('akce', {}, { trida: m.trida, ukol: m.ukol, student: m.student, akce, notebook: panel.model.toJSON(), komentar: res.komentar });
+      const z: Zaznam = await api('akce', {}, { trida: m.trida, ukol: m.ukol, student: m.student, akce, notebook: clean(panel.model.toJSON()), komentar: res.komentar });
       Notification.success(`${STAV[z.akce]} (verze ${z.n}), studentovi přišel e-mail.`, { autoClose: 6000 });
     } catch (err) {
       await showErrorMessage('Akce se nepovedla', (err as Error).message);
@@ -180,12 +212,14 @@ export function odevzdani(app: JupyterFrontEnd, tracker: INotebookTracker, palet
   app.commands.addCommand('nbcheck:return', {
     label: 'Vrátit k přepracování…',
     caption: 'Vrátí studentovi otevřený notebook s komentáři (jen odevzdaná verze otevřená z panelu Odevzdání)',
+    isVisible: teacher,
     isEnabled: reviewed,
     execute: () => review('vratit')
   });
   app.commands.addCommand('nbcheck:accept', {
     label: 'Uznat jako splněné…',
     caption: 'Uzná úkol, studentovi pošle otevřený notebook s komentáři',
+    isVisible: teacher,
     isEnabled: reviewed,
     execute: () => review('uznat')
   });
